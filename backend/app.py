@@ -205,7 +205,7 @@ def list_projects(user: dict[str, str] = Depends(current_user)) -> list[dict[str
 
 
 @app.post("/api/projects", status_code=status.HTTP_201_CREATED)
-def create_project(payload: ProjectInput, user: dict[str, str] = Depends(current_user)) -> dict[str, str]:
+def create_project(payload: ProjectInput, user: dict[str, str] = Depends(current_user)) -> dict[str, Any]:
     now = utc_now().isoformat()
     project_id = uuid.uuid4().hex
     data_json = json.dumps(payload.data, ensure_ascii=False, separators=(",", ":"))
