@@ -50,7 +50,7 @@
         </aside>
 
         <section class="panel map-panel">
-          <div class="map-heading"><div><h3>校园需求与候选驿站</h3><span id="mapSummary">等待运行</span></div><div class="legend"><span><i class="dot demand"></i>需求点</span><span><i class="dot bee"></i>蜂群蜜源</span><span><i class="dot best"></i>ABC 推荐驿站</span><span><i class="swatch allowed"></i>可选区域</span><span><i class="swatch forbidden"></i>禁建区域</span></div></div>
+          <div class="map-heading"><div><h3>校园需求与候选驿站</h3><span id="mapSummary">等待运行</span></div><div class="legend"><span><i class="dot demand"></i>需求点</span><span><i class="dot bee"></i>蜂群蜜源</span><span><i class="dot best"></i>ABC 推荐驿站</span><span><i class="dot greedy"></i>贪心增站</span><span><i class="dot random"></i>随机布局</span><span><i class="swatch allowed"></i>可选区域</span><span><i class="swatch forbidden"></i>禁建区域</span></div></div>
           <div class="map-wrap"><canvas id="mapCanvas" aria-label="校园驿站选址地图"></canvas><div class="map-tip" id="mapTip">示意坐标平面（非 GPS）。选择地点类型后地图选址；绘制禁建区时逐点点击边界。</div></div>
           <div class="map-actions"><select id="placeType" aria-label="新增地点类型"><option>教学楼</option><option>食堂</option><option>图书馆</option><option>体育场</option><option>宿舍区</option><option>自定义地点</option></select><label class="parcel-input">日件量 <input id="placeParcels" type="number" min="1" step="1" value="50"></label><button class="button button-soft" id="placeModeBtn">＋ 地图选址</button><button class="button button-soft" id="clearBeeBtn">清除候选点</button><span id="mapCoords">坐标：—</span></div>
           <div class="results-heading"><h3>方案对比</h3><div class="result-actions"><span>需求加权平均直线距离</span><button class="text-button" id="exportCsv">导出 CSV</button><button class="text-button" id="exportJson">导出 JSON</button></div></div>
