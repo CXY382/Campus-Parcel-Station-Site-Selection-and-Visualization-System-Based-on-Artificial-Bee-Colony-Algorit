@@ -1,6 +1,6 @@
 # CampusBee · 校园快递驿站选址优化系统
 
-CampusBee 是一个可在浏览器本地运行的校园驿站选址与人工蜂群算法可视化软件。用户可以维护需求点、录入日快递量、设置允许选址区域与禁建区域，在统一距离目标下比较多种选址方案，并导出数据和实验报告。
+CampusBee 是校园驿站选址与人工蜂群算法可视化软件。算法和地图交互运行在浏览器中；启动 Python API 后，用户可注册账户，并将需求点、区域限制、算法参数和运行结果保存到云端项目，在另一台设备登录后继续使用。
 
 ## 主要功能
 
@@ -9,10 +9,39 @@ CampusBee 是一个可在浏览器本地运行的校园驿站选址与人工蜂�
 3. **ABC 寻优**：运行雇佣蜂、观察蜂和侦察蜂阶段，展示候选蜜源、当前最优位置与收敛曲线。
 4. **基线比较**：同时比较校园中心、需求加权坐标中心、随机可行点和 ABC 结果。若基线位置违反约束，会标记为不可行。
 5. **结果指标与导出**：展示加权平均距离、相对初始蜂群改善率、最优坐标和评估次数；导出 CSV、JSON，或打印/另存为 PDF 的实验报告。
+6. **账户与项目同步**：账号密码注册/登录；按账户隔离云端项目；支持创建、读取、更新和删除选址项目。
 
-## 运行
+## 仅体验网页
 
-无需安装依赖或构建工具。直接用现代浏览器打开 `index.html` 即可。所有计算都在本地浏览器完成，不会向服务器上传输入的数据。
+核心可视化仍可单独运行：使用现代浏览器打开 `index.html`。账户和云端保存功能需要启动下述后端 API。
+
+## 本地启动账户与云端项目 API
+
+需要 Python 3.10 或更高版本。在项目根目录打开终端：
+
+```powershell
+py -m venv .venv
+.venv\Scripts\Activate.ps1
+pip install -r requirements.txt
+uvicorn backend.app:app --reload --host 127.0.0.1 --port 8000
+```
+
+再开一个终端，在项目根目录启动网页静态服务：
+
+```powershell
+py -m http.server 5500
+```
+
+浏览器访问 `http://127.0.0.1:5500`，即可注册账户并保存项目。SQLite 数据库默认写入 `backend/data/campusbee.sqlite3`；可通过环境变量 `CAMPUSBEE_DB_PATH` 指定其他数据库文件。API 默认地址是 `http://127.0.0.1:8000`。部署后端到服务器时，应在 `index.html` 引入 `app.js` 之前配置：
+
+本地 API 和 SQLite 数据只保存在运行后端的这台电脑上。要让不同设备真正同步，需先把 API 和数据库部署到所有设备都能访问的服务器。
+
+```html
+<script>window.CAMPUSBEE_API_BASE = "https://你的-api-域名";</script>
+<script src="app.js"></script>
+```
+
+正式部署时设置 `CAMPUSBEE_ALLOWED_ORIGINS=https://你的网页域名`，将后端 CORS 限制到实际网页域名并使用 HTTPS；还需增加邮箱/手机验证与登录限流，并考虑将 SQLite 迁移到 PostgreSQL 等服务端数据库。当前注册不做邮箱/手机验证，也没有找回密码功能，适用于本地开发和课程演示，不能直接作为公开生产账户服务。
 
 ## 输入数据
 
@@ -49,6 +78,8 @@ F(s)=\frac{\sum_i w_i q\sqrt{(x-x_i)^2+(y-y_i)^2}}{\sum_i w_i}
 - `data/demand-points.csv`：可导入的示例 CSV 数据。
 - `docs/用户操作手册.md`：操作步骤与导出说明。
 - `docs/软件设计说明.md`：功能模块、数据结构和算法流程说明。
+- `backend/app.py`：FastAPI 账户、会话和云端项目接口。
+- `requirements.txt`：Python 后端依赖。
 
 ## 版本
 
