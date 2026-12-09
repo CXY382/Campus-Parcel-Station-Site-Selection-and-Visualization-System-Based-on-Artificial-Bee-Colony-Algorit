@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#f5f7f3">
+  <title>CampusBee · 校园驿站选址优化</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header class="topbar">
+    <a class="brand" href="#top"><span class="brand-mark">C</span><span>CampusBee<small>校园快递驿站选址优化系统</small></span></a>
+    <nav><a href="#workspace">选址工作台</a><a href="#demand">需求数据</a><a href="#method">模型说明</a></nav>
+    <button class="button button-outline" id="reportBtn">导出实验报告</button>
+  </header>
+
+  <main id="top">
+    <section class="hero">
+      <div class="eyebrow">CAMPUS LOGISTICS · SITE OPTIMIZATION</div>
+      <h1>把驿站放在<br><em>更方便的位置。</em></h1>
+      <p>导入校园需求点和快递量，设置可选区域与禁建区域，再用人工蜂群算法搜索更合适的驿站位置。结果可与校园中心、需求加权中心和随机可行点比较。</p>
+      <div class="hero-tags"><span>连续选址模型</span><span>ABC 全流程</span><span>结果可导出</span></div>
+    </section>
+
+    <section class="workspace" id="workspace">
+      <div class="section-title"><div><div class="eyebrow">01 / OPTIMIZE</div><h2>选址工作台</h2></div><p>橙色圆点表示需求，蜂群候选点在可行区域内搜索。</p></div>
+      <div class="work-grid">
+        <aside class="panel settings">
+          <div class="panel-heading"><h3>优化设置</h3><button class="icon-button" id="resetBtn" title="恢复示例数据">↺</button></div>
+          <label class="label-row" for="foodCount">蜜源数量 <output id="foodCountOut">24</output></label>
+          <input id="foodCount" type="range" min="8" max="60" step="4" value="24">
+          <label class="label-row" for="cycles">最大迭代轮数 <output id="cyclesOut">120</output></label>
+          <input id="cycles" type="range" min="20" max="400" step="20" value="120">
+          <label class="label-row" for="limit">侦察蜂阈值 <output id="limitOut">18</output></label>
+          <input id="limit" type="range" min="4" max="60" step="2" value="18">
+          <label class="label-row" for="scale">每坐标单位距离 <output id="scaleOut">50 m</output></label>
+          <input id="scale" type="range" min="10" max="100" step="5" value="50">
+          <div class="form-note">目标：最小化需求量加权平均直线距离。地图坐标范围为 −10 至 10。</div>
+          <button class="button button-primary run-button" id="runBtn">运行 ABC 选址</button>
+          <div class="run-status" id="runStatus">等待开始</div>
+          <hr>
+          <h3 class="small-heading">选址约束</h3>
+          <label class="check-row"><input id="useConstraints" type="checkbox" checked> 启用可选区和禁建区</label>
+          <p class="hint">编辑下方 JSON 后按“应用区域”，顶点坐标使用地图坐标系。</p>
+          <textarea id="constraintJson" spellcheck="false" aria-label="区域约束 JSON"></textarea>
+          <button class="button button-outline full" id="applyConstraints">应用区域</button>
+        </aside>
+
+        <section class="panel map-panel">
+          <div class="map-heading"><div><h3>校园需求与候选驿站</h3><span id="mapSummary">等待运行</span></div><div class="legend"><span><i class="dot demand"></i>需求点</span><span><i class="dot bee"></i>蜂群蜜源</span><span><i class="dot best"></i>ABC 最优</span><span><i class="swatch allowed"></i>可选区域</span><span><i class="swatch forbidden"></i>禁建区域</span></div></div>
+          <div class="map-wrap"><canvas id="mapCanvas" aria-label="校园驿站选址地图"></canvas><div class="map-tip">点击地图可添加需求点；可选区域以绿色表示。</div></div>
+          <div class="map-actions"><button class="button button-soft" id="addModeBtn">＋ 点图添加需求点</button><button class="button button-soft" id="clearBeeBtn">清除候选点</button><span id="mapCoords">坐标：—</span></div>
+          <div class="results-heading"><h3>方案对比</h3><div class="result-actions"><span>需求加权平均直线距离</span><button class="text-button" id="exportCsv">导出 CSV</button><button class="text-button" id="exportJson">导出 JSON</button></div></div>
+          <div class="comparison" id="comparison"><div class="empty-state">运行算法后展示各方案结果</div></div>
+        </section>
+      </div>
+
+      <div class="metrics-grid" id="metricsGrid">
+        <article class="metric-card"><span>ABC 选址距离</span><strong id="bestDistance">—</strong></article>
+        <article class="metric-card"><span>相对初始蜂群改善</span><strong id="improvement">—</strong></article>
+        <article class="metric-card"><span>最优驿站坐标</span><strong id="bestPosition">—</strong></article>
+        <article class="metric-card"><span>函数评估次数</span><strong id="evaluations">—</strong></article>
+      </div>
+      <section class="panel convergence-panel"><div class="results-heading"><h3>收敛过程</h3><span>历史最优加权距离随迭代变化</span></div><canvas id="convergence" aria-label="ABC 收敛曲线"></canvas></section>
+    </section>
+
+    <section class="section panel data-panel" id="demand">
+      <div class="section-title"><div><div class="eyebrow">02 / DEMAND DATA</div><h2>需求点与快递量</h2></div><p>可直接编辑表格，或导入 CSV。快递量用作距离目标的权重。</p></div>
+      <div class="table-tools"><div class="button-group"><button class="button button-outline" id="addDemandBtn">＋ 添加一行</button><label class="button button-outline import-button">导入 CSV<input id="csvInput" type="file" accept=".csv,text/csv"></label><button class="button button-soft" id="downloadTemplate">下载 CSV 模板</button></div><span id="demandCount">0 个需求点</span></div>
+      <div class="table-scroll"><table><thead><tr><th>需求点名称</th><th>X 坐标</th><th>Y 坐标</th><th>日快递量（件）</th><th>操作</th></tr></thead><tbody id="demandBody"></tbody></table></div>
+      <div class="table-foot"><span>坐标必须位于 −10 至 10；快递量必须大于 0。</span><button class="text-button" id="restoreDemand">恢复演示数据</button></div>
+    </section>
+
+    <section class="section method-section" id="method">
+      <div class="section-title"><div><div class="eyebrow">03 / MODEL</div><h2>模型与算法</h2></div><p>候选位置是二维连续解，蜂群通过邻域搜索、质量选择和停滞重启寻找更短距离。</p></div>
+      <div class="method-grid">
+        <article class="method-card"><span class="method-number">01</span><h3>目标函数</h3><p>按每个需求点的日快递量加权，计算驿站到各需求点的平均直线距离。</p><code>Σ(快递量ᵢ × 距离ᵢ) / Σ快递量ᵢ</code></article>
+        <article class="method-card"><span class="method-number">02</span><h3>可行性约束</h3><p>驿站必须落在可选区域内，且不能进入禁建多边形。不可行蜜源会被拒绝。</p><code>allowed(x,y) ∧ ¬forbidden(x,y)</code></article>
+        <article class="method-card"><span class="method-number">03</span><h3>比较基线</h3><p>把 ABC 结果与校园中心、需求加权坐标中心和随机可行位置并列展示。</p><code>同一需求、同一距离模型</code></article>
+      </div>
+      <p class="disclaimer">本软件用于选址教学与方案比较。示例地图和演示快递量为模拟数据；直线距离不等于真实道路步行距离。</p>
+    </section>
+  </main>
+
+  <footer><span>CampusBee · 人工蜂群校园选址优化系统</span><span>独立实现 · 可复现实验 · 数据可导出</span></footer>
+  <div class="toast" id="toast"></div>
+  <script src="app.js"></script>
+</body>
+</html>
