@@ -85,5 +85,5 @@ F(s_1,\dots,s_K)=\frac{\sum_i w_i q\min_j\sqrt{(x_j-x_i)^2+(y_j-y_i)^2}}{\sum_i 
 ## 版本
 
 软件名称：CampusBee 校园快递驿站选址优化系统  
-版本：V1.0  
+版本：V1.1  
 运行环境：支持 HTML5 Canvas、File API、Blob、`structuredClone` 和 ES2022 的现代桌面/移动浏览器。
