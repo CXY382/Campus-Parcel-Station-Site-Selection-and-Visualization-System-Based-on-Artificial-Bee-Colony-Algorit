@@ -18,17 +18,19 @@
     <section class="hero">
       <div class="eyebrow">CAMPUS LOGISTICS · SITE OPTIMIZATION</div>
       <h1>把驿站放在<br><em>更方便的位置。</em></h1>
-      <p>导入校园需求点和快递量，设置可选区域与禁建区域，再用人工蜂群算法搜索更合适的驿站位置。结果可与校园中心、需求加权中心和随机可行点比较。</p>
-      <div class="hero-tags"><span>连续选址模型</span><span>ABC 全流程</span><span>结果可导出</span></div>
+      <p>导入校园需求点和快递量，设置驿站数量、可选区域与禁建区域，再用人工蜂群算法联合搜索多个驿站的位置。每个需求点由最近的驿站服务。</p>
+      <div class="hero-tags"><span>多站点选址</span><span>ABC 全流程</span><span>结果可导出</span></div>
     </section>
 
     <section class="workspace" id="workspace">
-      <div class="section-title"><div><div class="eyebrow">01 / OPTIMIZE</div><h2>选址工作台</h2></div><p>橙色圆点表示需求，蜂群候选点在可行区域内搜索。</p></div>
+      <div class="section-title"><div><div class="eyebrow">01 / OPTIMIZE</div><h2>选址工作台</h2></div><p>橙色圆点表示需求，按需设置驿站数量，蜂群在可行区域内搜索各站点组合位置。</p></div>
       <div class="work-grid">
         <aside class="panel settings">
           <div class="panel-heading"><h3>优化设置</h3><button class="icon-button" id="resetBtn" title="恢复示例数据">↺</button></div>
           <label class="label-row" for="foodCount">蜜源数量 <output id="foodCountOut">24</output></label>
           <input id="foodCount" type="range" min="8" max="60" step="4" value="24">
+          <label class="label-row" for="stationCount">驿站数量 <output id="stationCountOut">3</output></label>
+          <input id="stationCount" type="range" min="1" max="8" step="1" value="3">
           <label class="label-row" for="cycles">最大迭代轮数 <output id="cyclesOut">120</output></label>
           <input id="cycles" type="range" min="20" max="400" step="20" value="120">
           <label class="label-row" for="limit">侦察蜂阈值 <output id="limitOut">18</output></label>
@@ -48,7 +50,7 @@
         </aside>
 
         <section class="panel map-panel">
-          <div class="map-heading"><div><h3>校园需求与候选驿站</h3><span id="mapSummary">等待运行</span></div><div class="legend"><span><i class="dot demand"></i>需求点</span><span><i class="dot bee"></i>蜂群蜜源</span><span><i class="dot best"></i>ABC 最优</span><span><i class="swatch allowed"></i>可选区域</span><span><i class="swatch forbidden"></i>禁建区域</span></div></div>
+          <div class="map-heading"><div><h3>校园需求与候选驿站</h3><span id="mapSummary">等待运行</span></div><div class="legend"><span><i class="dot demand"></i>需求点</span><span><i class="dot bee"></i>蜂群蜜源</span><span><i class="dot best"></i>ABC 推荐驿站</span><span><i class="swatch allowed"></i>可选区域</span><span><i class="swatch forbidden"></i>禁建区域</span></div></div>
           <div class="map-wrap"><canvas id="mapCanvas" aria-label="校园驿站选址地图"></canvas><div class="map-tip" id="mapTip">示意坐标平面（非 GPS）。选择地点类型后地图选址；绘制禁建区时逐点点击边界。</div></div>
           <div class="map-actions"><select id="placeType" aria-label="新增地点类型"><option>教学楼</option><option>食堂</option><option>图书馆</option><option>体育场</option><option>宿舍区</option><option>自定义地点</option></select><label class="parcel-input">日件量 <input id="placeParcels" type="number" min="1" step="1" value="50"></label><button class="button button-soft" id="placeModeBtn">＋ 地图选址</button><button class="button button-soft" id="clearBeeBtn">清除候选点</button><span id="mapCoords">坐标：—</span></div>
           <div class="results-heading"><h3>方案对比</h3><div class="result-actions"><span>需求加权平均直线距离</span><button class="text-button" id="exportCsv">导出 CSV</button><button class="text-button" id="exportJson">导出 JSON</button></div></div>
@@ -59,25 +61,25 @@
       <div class="metrics-grid" id="metricsGrid">
         <article class="metric-card"><span>ABC 选址距离</span><strong id="bestDistance">—</strong></article>
         <article class="metric-card"><span>相对初始蜂群改善</span><strong id="improvement">—</strong></article>
-        <article class="metric-card"><span>最优驿站坐标</span><strong id="bestPosition">—</strong></article>
+        <article class="metric-card"><span>推荐驿站数量与坐标</span><strong id="bestPosition">—</strong></article>
         <article class="metric-card"><span>函数评估次数</span><strong id="evaluations">—</strong></article>
       </div>
       <section class="panel convergence-panel"><div class="results-heading"><h3>收敛过程</h3><span>历史最优加权距离随迭代变化</span></div><canvas id="convergence" aria-label="ABC 收敛曲线"></canvas></section>
     </section>
 
     <section class="section panel data-panel" id="demand">
-      <div class="section-title"><div><div class="eyebrow">02 / DEMAND DATA</div><h2>需求点与快递量</h2></div><p>可直接编辑表格，或导入 CSV。快递量用作距离目标的权重。</p></div>
+      <div class="section-title"><div><div class="eyebrow">02 / DEMAND DATA</div><h2>需求点与快递量</h2></div><p>可直接编辑表格，或导入 CSV。快递量用作距离目标的权重；每个需求点按最近驿站计距。</p></div>
       <div class="table-tools"><div class="button-group"><button class="button button-outline" id="addDemandBtn">＋ 添加一行</button><label class="button button-outline import-button">导入 CSV<input id="csvInput" type="file" accept=".csv,text/csv"></label><button class="button button-soft" id="downloadTemplate">下载 CSV 模板</button></div><span id="demandCount">0 个需求点</span></div>
       <div class="table-scroll"><table><thead><tr><th>需求点名称</th><th>X 坐标</th><th>Y 坐标</th><th>日快递量（件）</th><th>操作</th></tr></thead><tbody id="demandBody"></tbody></table></div>
       <div class="table-foot"><span>坐标必须位于 −10 至 10；快递量必须大于 0。</span><button class="text-button" id="restoreDemand">恢复演示数据</button></div>
     </section>
 
     <section class="section method-section" id="method">
-      <div class="section-title"><div><div class="eyebrow">03 / MODEL</div><h2>模型与算法</h2></div><p>候选位置是二维连续解，蜂群通过邻域搜索、质量选择和停滞重启寻找更短距离。</p></div>
+      <div class="section-title"><div><div class="eyebrow">03 / MODEL</div><h2>模型与算法</h2></div><p>候选方案由多个驿站坐标组成；每个需求点由最近的驿站服务，蜂群搜索这些驿站的组合位置。</p></div>
       <div class="method-grid">
-        <article class="method-card"><span class="method-number">01</span><h3>目标函数</h3><p>按每个需求点的日快递量加权，计算驿站到各需求点的平均直线距离。</p><code>Σ(快递量ᵢ × 距离ᵢ) / Σ快递量ᵢ</code></article>
-        <article class="method-card"><span class="method-number">02</span><h3>可行性约束</h3><p>驿站必须落在可选区域内，且不能进入禁建多边形。不可行蜜源会被拒绝。</p><code>allowed(x,y) ∧ ¬forbidden(x,y)</code></article>
-        <article class="method-card"><span class="method-number">03</span><h3>比较基线</h3><p>把 ABC 结果与校园中心、需求加权坐标中心和随机可行位置并列展示。</p><code>同一需求、同一距离模型</code></article>
+        <article class="method-card"><span class="method-number">01</span><h3>目标函数</h3><p>按每个需求点的日快递量加权，计算该需求点到最近驿站的平均直线距离。</p><code>Σ(快递量ᵢ × minⱼ 距离ᵢⱼ) / Σ快递量ᵢ</code></article>
+        <article class="method-card"><span class="method-number">02</span><h3>可行性约束</h3><p>每个驿站都必须落在可选区域内，且不能进入禁建多边形。不可行蜜源会被拒绝。</p><code>∀j: allowed(xⱼ,yⱼ) ∧ ¬forbidden(xⱼ,yⱼ)</code></article>
+        <article class="method-card"><span class="method-number">03</span><h3>驿站数量</h3><p>驿站数量由使用者设定，算法在固定数量下优化位置；增减数量后可重新运行并比较距离变化。</p><code>1 ≤ K ≤ 8 · 固定 K 优化位置</code></article>
       </div>
       <p class="disclaimer">本软件用于选址教学与方案比较。示例地图和演示快递量为模拟数据；直线距离不等于真实道路步行距离。</p>
     </section>
