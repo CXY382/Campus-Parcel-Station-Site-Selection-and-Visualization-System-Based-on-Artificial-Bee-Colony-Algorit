@@ -41,15 +41,16 @@
           <hr>
           <h3 class="small-heading">选址约束</h3>
           <label class="check-row"><input id="useConstraints" type="checkbox" checked> 启用可选区和禁建区</label>
-          <p class="hint">编辑下方 JSON 后按“应用区域”，顶点坐标使用地图坐标系。</p>
-          <textarea id="constraintJson" spellcheck="false" aria-label="区域约束 JSON"></textarea>
-          <button class="button button-outline full" id="applyConstraints">应用区域</button>
+          <p class="hint">添加禁建区后，在地图上逐点勾出边界（至少 3 个点），再结束绘制。</p>
+          <div class="area-tools"><button class="button button-outline" id="drawForbiddenBtn">＋ 绘制禁建区</button><button class="button button-primary" id="finishAreaBtn" disabled>完成绘制</button><button class="button button-soft" id="cancelAreaBtn" hidden>取消</button></div>
+          <div class="forbidden-list" id="forbiddenList" aria-live="polite"></div>
+          <details class="advanced-constraints"><summary>高级设置：编辑区域 JSON</summary><textarea id="constraintJson" spellcheck="false" aria-label="区域约束 JSON"></textarea><button class="button button-outline full" id="applyConstraints">应用 JSON</button></details>
         </aside>
 
         <section class="panel map-panel">
           <div class="map-heading"><div><h3>校园需求与候选驿站</h3><span id="mapSummary">等待运行</span></div><div class="legend"><span><i class="dot demand"></i>需求点</span><span><i class="dot bee"></i>蜂群蜜源</span><span><i class="dot best"></i>ABC 最优</span><span><i class="swatch allowed"></i>可选区域</span><span><i class="swatch forbidden"></i>禁建区域</span></div></div>
-          <div class="map-wrap"><canvas id="mapCanvas" aria-label="校园驿站选址地图"></canvas><div class="map-tip">点击地图可添加需求点；可选区域以绿色表示。</div></div>
-          <div class="map-actions"><button class="button button-soft" id="addModeBtn">＋ 点图添加需求点</button><button class="button button-soft" id="clearBeeBtn">清除候选点</button><span id="mapCoords">坐标：—</span></div>
+          <div class="map-wrap"><canvas id="mapCanvas" aria-label="校园驿站选址地图"></canvas><div class="map-tip" id="mapTip">示意坐标平面（非 GPS）。选择地点类型后地图选址；绘制禁建区时逐点点击边界。</div></div>
+          <div class="map-actions"><select id="placeType" aria-label="新增地点类型"><option>教学楼</option><option>食堂</option><option>图书馆</option><option>体育场</option><option>宿舍区</option><option>自定义地点</option></select><label class="parcel-input">日件量 <input id="placeParcels" type="number" min="1" step="1" value="50"></label><button class="button button-soft" id="placeModeBtn">＋ 地图选址</button><button class="button button-soft" id="clearBeeBtn">清除候选点</button><span id="mapCoords">坐标：—</span></div>
           <div class="results-heading"><h3>方案对比</h3><div class="result-actions"><span>需求加权平均直线距离</span><button class="text-button" id="exportCsv">导出 CSV</button><button class="text-button" id="exportJson">导出 JSON</button></div></div>
           <div class="comparison" id="comparison"><div class="empty-state">运行算法后展示各方案结果</div></div>
         </section>
