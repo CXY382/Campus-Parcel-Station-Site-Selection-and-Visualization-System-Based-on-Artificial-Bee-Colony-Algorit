@@ -41,12 +41,12 @@ async function runABC(){
   const config={demands:demands.map(d=>({x:+d.x,y:+d.y,parcels:+d.parcels})),areas:$('#useConstraints').checked?areas:{},stationCount,foodCount:n,cycles,limit,scale,seed:($('#seed')&&$('#seed').value.trim())||undefined,fitnessMode:'moderate',moveMode:'mixed',repair:true,polish:true};
   $('#runBtn').disabled=true;$('#runStatus').textContent='正在搜索…';
   const stopBtn=$('#btnStop');stopBtn.hidden=false;window.__campusbeeStop=()=>runningJob&&runningJob.cancel();
-  runningJob=CampusBeeABCClient.start(config,{workerUrl:'core/abc-worker.js',onProgress:info=>{history=[{cycle:0,value:resultInitial},...info.history.map((value,i)=>({cycle:i+1,value}))];best={p:[],value:info.best};$('#runStatus').textContent='第 '+info.cycle+' / '+cycles+' 代 · 当前最优 '+info.best.toFixed(1)+' m';drawChart()}});
-  let resultInitial=Infinity;
+  runningJob=CampusBeeABCClient.start(config,{workerUrl:'core/abc-worker.js',onProgress:info=>{history=[{cycle:0,value:(info.history[0]??info.best)},...info.history.map((value,i)=>({cycle:i+1,value}))];best={p:[],value:info.best};$('#runStatus').textContent='第 '+info.cycle+' / '+cycles+' 代 · 当前最优 '+info.best.toFixed(1)+' m';drawChart()}});
+  let resultInitial=null;
   try{
     // 获取初始最优值用于曲线第 0 代；进度首包到达前先以首轮最优值代替。
     const result=await runningJob.promise;
-    resultInitial=result.initialBest;
+    
     sources=[];evals=result.evals;best={p:result.stations.flat(),value:result.bestDistance};
     history=[{cycle:0,value:result.initialBest},...result.history.map((value,i)=>({cycle:i+1,value}))];
     const candidates=[{name:`贪心增站基线（${stationCount} 站）`,p:greedySolution(stationCount)},{name:`随机布局（${stationCount} 站）`,p:randomSolution(stationCount)},{name:`ABC 蜂群选址（${stationCount} 站）`,p:best.p,featured:true}];

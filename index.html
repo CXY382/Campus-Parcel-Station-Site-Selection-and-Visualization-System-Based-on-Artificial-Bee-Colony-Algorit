@@ -34,11 +34,14 @@
           <label class="label-row" for="cycles">最大迭代轮数 <output id="cyclesOut">120</output></label>
           <input id="cycles" type="range" min="20" max="400" step="20" value="120">
           <label class="label-row" for="limit">侦察蜂阈值 <output id="limitOut">18</output></label>
-          <input id="limit" type="range" min="4" max="60" step="2" value="18">\n          <label class="label-row" for="seed">随机种子 <span>留空则随机</span></label>\n          <input id="seed" type="text" maxlength="64" placeholder="数字或文本种子" autocomplete="off">
+          <input id="limit" type="range" min="4" max="60" step="2" value="18">
+          <label class="label-row" for="seed">随机种子 <span>留空则随机</span></label>
+          <input id="seed" type="text" maxlength="64" placeholder="数字或文本种子" autocomplete="off">
           <label class="label-row" for="scale">每坐标单位距离 <output id="scaleOut">50 m</output></label>
           <input id="scale" type="range" min="10" max="100" step="5" value="50">
           <div class="form-note">目标：最小化需求量加权平均直线距离。地图坐标范围为 −10 至 10。</div>
-          <button class="button button-primary run-button" id="runBtn">运行 ABC 选址</button>\n          <button class="button button-soft full" id="btnStop" type="button" hidden>停止搜索</button>
+          <button class="button button-primary run-button" id="runBtn">运行 ABC 选址</button>
+          <button class="button button-soft full" id="btnStop" type="button" hidden>停止搜索</button>
           <div class="run-status" id="runStatus">等待开始</div>
           <hr>
           <h3 class="small-heading">选址约束</h3>
@@ -109,6 +112,9 @@
       <p class="api-note">开发版账户数据保存在本地运行的 SQLite 数据库中。正式发布前需部署 HTTPS 服务并配置安全策略。</p>
     </section>
   </div>
-  <script src="core/abc.js"></script>\n  <script src="core/abc-client.js"></script>\n  <script src="app.js"></script>
-<script>document.getElementById("btnStop").addEventListener("click",()=>window.__campusbeeStop&&window.__campusbeeStop());</script>\n</body>
+  <script src="core/abc.js"></script>
+  <script src="core/abc-client.js"></script>
+  <script src="app.js"></script>
+<script>document.getElementById("btnStop").addEventListener("click",()=>window.__campusbeeStop&&window.__campusbeeStop());</script>
+</body>
 </html>
