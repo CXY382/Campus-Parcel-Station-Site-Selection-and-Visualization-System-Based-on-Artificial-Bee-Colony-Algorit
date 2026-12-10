@@ -87,3 +87,27 @@ F(s_1,\dots,s_K)=\frac{\sum_i w_i q\min_j\sqrt{(x_j-x_i)^2+(y_j-y_i)^2}}{\sum_i 
 软件名称：CampusBee 校园快递驿站选址优化系统  
 版本：V1.1  
 运行环境：支持 HTML5 Canvas、File API、Blob、`structuredClone` 和 ES2022 的现代桌面/移动浏览器。
+
+
+## ABC 算法内核与可复现实验
+
+ABC 搜索已拆分到 `core/abc.js`，并通过 Web Worker 在后台运行；页面在搜索期间继续响应，支持进度显示和中途停止。工作台提供可选随机种子，相同输入与种子可重复得到相同的 ABC 解；种子、适应度模式与算子设置会随结果导出。
+
+- `core/abc.js`：纯计算内核，支持需求加权距离、可行域修复、适度/归一化/排名适应度、混合邻域算子和末端精修。
+- `core/abc-client.js` 与 `core/abc-worker.js`：Worker 客户端、进度回传及取消。
+- `test/core.test.cjs`：内核不变量测试。
+- `bench/ablation.cjs`：算法改动消融对比。
+
+运行内核测试：
+
+```powershell
+node test/core.test.cjs
+```
+
+运行消融实验：
+
+```powershell
+node bench/ablation.cjs
+```
+
+实验数据为模拟算例，适用于算法对比与复现，不代表实际校园测量结果。搜索仍使用平面直线距离，实际部署前应使用经核实的校园需求与步行路网。
