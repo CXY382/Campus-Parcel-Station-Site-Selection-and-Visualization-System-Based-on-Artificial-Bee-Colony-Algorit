@@ -1,5 +1,5 @@
 /**
- * CampusBee ABC 内核（纯函数 / 无 DOM 依赖）
+ * CampusBee GABC / ABC / GA / 贪心增站内核（纯函数 / 无 DOM 依赖）
  * ------------------------------------------------------------
  * 相比原实现的三处关键改动：
  *   1) 适应度改为「相对归一化」，避免 1/(1+value) 在米级目标下退化；
@@ -243,7 +243,8 @@
    *   limit        侦察蜂阈值
    *   scale        每坐标单位的米数
    *   seed         随机种子（数字或字符串）
-   *   fitnessMode  'normalized' | 'legacy'
+   *   algorithm    'abc'（默认）| 'gabc' | 'ga' | 'greedy'
+   *   fitnessMode  'moderate' | 'normalized' | 'legacy' | 'rank'
    * hooks:
    *   onCycle({cycle, best, history})  每轮回调，Worker 里用于回传进度
    *   shouldStop()                     返回 true 时提前结束（支持中断）
@@ -251,6 +252,9 @@
   function run(config, hooks) {
     hooks = hooks || {};
     var cfg = config || {};
+    var algorithm = cfg.algorithm || 'abc';
+    var guided = algorithm === 'gabc';
+    var fixedBudget = cfg.fixedBudget === true;
     var t0 = (typeof performance !== 'undefined' && performance.now) ? performance.now() : Date.now();
 
     var seedInput = cfg.seed == null ? Date.now() : cfg.seed;
@@ -269,11 +273,22 @@
     var mode = cfg.fitnessMode || 'moderate';
     var moveMode = cfg.moveMode || 'mixed';        // 'coord' | 'station' | 'mixed'
     var useRepair = cfg.repair !== false;          // 默认开启可行性修复
-    var doPolish = cfg.polish !== false;           // 默认开启末端模式搜索精修
+    var doPolish = !fixedBudget && algorithm === 'abc' && cfg.polish !== false;
     var dims = K * 2;
 
     var evals = 0;
-    function score(solution) { evals++; return objective(solution); }
+    var bestSolution = null, bestValue = Infinity;
+    function score(solution) {
+      evals++;
+      var value = objective(solution);
+      // 保存坐标副本，侦察蜂重置或遗传选择都不能抹去历史最优。
+      if (value < bestValue) {
+        bestSolution = solution.slice();
+        bestValue = value;
+      }
+      return value;
+    }
+    if (!demands.count) throw new Error('请提供有效的需求点和快递量。');
 
     function randomPoint() {
       var b = areas.bounds;
@@ -300,6 +315,31 @@
 
     function isBetter(a, b) { return a < b; }
 
+    // 同一批可行候选点中逐次选出使当前加权距离最短的点。
+    // 前 K-1 步的目标值对应较少的站，不能纳入 K 站的历史最优。
+    if (algorithm === 'greedy') {
+      var pool = [], chosen = [], distance;
+      for (var g = 0; g < Math.max(80, K * 40); g++) {
+        var point = randomPoint();
+        if (!point) throw new Error('无法生成贪心增站候选点，请调整约束。');
+        pool.push(point);
+      }
+      while (chosen.length < K) {
+        var index = -1;
+        distance = Infinity;
+        var partial = chosen.flat();
+        for (var j = 0; j < pool.length; j++) {
+          var cost = objective(partial.concat(pool[j]));
+          evals++;
+          if (cost < distance) { distance = cost; index = j; }
+        }
+        if (index < 0) throw new Error('无法完成贪心增站。');
+        chosen.push(pool.splice(index, 1)[0]);
+      }
+      return { algorithm: algorithm, stations: chosen, bestDistance: distance, evals: evals,
+        history: [], cycles: 0, seed: seed, seedInput: String(seedInput) };
+    }
+
     /* 初始化蜂群 */
     var sources = [];
     for (var i = 0; i < SN; i++) {
@@ -310,13 +350,7 @@
       sources.push({ p: sol, value: score(sol), trial: 0 });
     }
 
-    var initialBest = Infinity;
-    for (i = 0; i < SN; i++) if (sources[i].value < initialBest) initialBest = sources[i].value;
-
-    var bestIndex = 0;
-    for (i = 1; i < SN; i++) if (sources[i].value < sources[bestIndex].value) bestIndex = i;
-    var bestSolution = clone(sources[bestIndex].p);
-    var bestValue = sources[bestIndex].value;
+    var initialBest = bestValue;
 
     /**
      * 邻域搜索：以另一蜜源为参照做差分扰动，然后逐驿站 clamp + 可行性修复。
@@ -336,16 +370,20 @@
       var phi2 = rng() * 2 - 1;
       var whole = moveMode === 'station' ? true : moveMode === 'coord' ? false : rng() < 0.5;
 
-      if (whole) {
-        // 整个驿站平移（更符合"换位置"的语义）
-        cand[st] += phi1 * (cand[st] - other[st]);
-        cand[st + 1] += phi2 * (cand[st + 1] - other[st + 1]);
-      } else {
-        // 单坐标扰动（标准 ABC 行为）
-        var axis = rng() < 0.5 ? 0 : 1;
-        cand[st + axis] += phi1 * (cand[st + axis] - other[st + axis]);
+      function perturb(axis, phi) {
+        var guide = guided ? 1.5 * rng() * (bestSolution[axis] - base[axis]) : 0;
+        cand[axis] = base[axis] + phi * (base[axis] - other[axis]) + guide;
       }
+      if (whole) {
+        perturb(st, phi1);
+        perturb(st + 1, phi2);
+      } else {
+        perturb(st + (rng() < 0.5 ? 0 : 1), phi1);
+      }
+      return constrain(cand);
+    }
 
+    function constrain(cand) {
       var b = areas.bounds;
       for (var j = 0; j < dims; j += 2) {
         if (cand[j] < b.minX) cand[j] = b.minX;
@@ -361,6 +399,74 @@
         }
       }
       return cand;
+    }
+
+    function tournament() {
+      var winner = sources[Math.floor(rng() * SN)];
+      for (var t = 1; t < 3; t++) {
+        var candidate = sources[Math.floor(rng() * SN)];
+        if (candidate.value < winner.value) winner = candidate;
+      }
+      return winner.p;
+    }
+
+    // 实数编码，三元锦标赛选择，算术交叉，逐坐标变异，保留一个精英。
+    function geneticRound() {
+      var next = [{ p: bestSolution.slice(), value: bestValue }];
+      for (var t = 0; t < 2 * SN; t++) {
+        var a = tournament(), b = tournament(), child = a.slice();
+        var cross = rng() < 0.9;
+        for (var axis = 0; axis < dims; axis++) {
+          if (cross) {
+            var alpha = rng();
+            child[axis] += alpha * (b[axis] - a[axis]);
+          }
+          if (rng() < 1 / dims) {
+            var bounds = areas.bounds;
+            var lo = axis % 2 ? bounds.minY : bounds.minX;
+            var hi = axis % 2 ? bounds.maxY : bounds.maxX;
+            child[axis] = lo + rng() * (hi - lo);
+          }
+        }
+        child = constrain(child) || randomSolution() || a.slice();
+        next.push({ p: child, value: score(child) });
+      }
+      next.sort(function (a, b) { return a.value - b.value; });
+      sources = next.slice(0, SN);
+    }
+
+    function explore(index) {
+      var source = sources[index];
+      var candidate = neighbour(index);
+      if (!candidate && fixedBudget) candidate = randomSolution() || source.p.slice();
+      if (candidate) {
+        var value = score(candidate);
+        if (isBetter(value, source.value)) {
+          sources[index] = { p: candidate, value: value, trial: 0 };
+          return;
+        }
+      }
+      source.trial++;
+    }
+
+    function restart(index) {
+      var fresh = randomSolution();
+      if (!fresh) return false;
+      sources[index] = { p: fresh, value: score(fresh), trial: 0 };
+      return true;
+    }
+
+    function beeRound() {
+      for (var n = 0; n < SN; n++) {
+        // 对比模式中，侦察蜂重启占用下一轮该蜜源的一次雇佣蜂评估。
+        if (fixedBudget && sources[n].trial >= limit && restart(n)) continue;
+        explore(n);
+      }
+      var fits = computeFitness(sources.map(function (s) { return s.value; }), mode);
+      for (var t = 0; t < SN; t++) explore(roulette(fits, rng));
+      if (!fixedBudget) {
+        for (var i = 0; i < SN; i++) if (sources[i].trial >= limit) restart(i);
+      }
     }
 
     /**
@@ -408,61 +514,12 @@
     var cycle = 0;
 
     for (cycle = 1; cycle <= cycles; cycle++) {
-      /* 雇佣蜂 */
-      for (i = 0; i < SN; i++) {
-        var candE = neighbour(i);
-        if (!candE) { sources[i].trial++; continue; }
-        var valE = score(candE);
-        if (isBetter(valE, sources[i].value)) {
-          sources[i].p = candE;
-          sources[i].value = valE;
-          sources[i].trial = 0;
-        } else {
-          sources[i].trial++;
-        }
-      }
-
-      /* 观察蜂：按适应度轮盘赌跟随 */
-      var values = new Array(SN);
-      for (i = 0; i < SN; i++) values[i] = sources[i].value;
-      var fits = computeFitness(values, mode);
-
-      for (i = 0; i < SN; i++) {
-        var pick = roulette(fits, rng);
-        var candO = neighbour(pick);
-        if (!candO) { sources[pick].trial++; continue; }
-        var valO = score(candO);
-        if (isBetter(valO, sources[pick].value)) {
-          sources[pick].p = candO;
-          sources[pick].value = valO;
-          sources[pick].trial = 0;
-        } else {
-          sources[pick].trial++;
-        }
-      }
-
-      /* 侦察蜂：长期停滞的蜜源重新随机初始化 */
-      for (i = 0; i < SN; i++) {
-        if (sources[i].trial >= limit) {
-          var fresh = randomSolution();
-          if (!fresh) continue;
-          sources[i].p = fresh;
-          sources[i].value = score(fresh);
-          sources[i].trial = 0;
-        }
-      }
-
-      /* 记录本代全局最优 */
-      for (i = 0; i < SN; i++) {
-        if (sources[i].value < bestValue) {
-          bestValue = sources[i].value;
-          bestSolution = clone(sources[i].p);
-        }
-      }
+      if (algorithm === 'ga') geneticRound();
+      else beeRound();
       history.push(bestValue);
-
       if (typeof hooks.onCycle === 'function') {
-        hooks.onCycle({ cycle: cycle, best: bestValue, history: history.slice() });
+        hooks.onCycle({ algorithm: algorithm, cycle: cycle, best: bestValue,
+          initialBest: initialBest, history: history.slice() });
       }
       if (typeof hooks.shouldStop === 'function' && hooks.shouldStop()) {
         stopped = true;
@@ -473,13 +530,9 @@
     var polishEvals = 0;
     if (doPolish && !stopped && isFinite(bestValue)) {
       var before = evals;
-      var pol = polish(bestSolution, 400);
+      polish(bestSolution, 400);
       polishEvals = evals - before;
-      if (pol.value < bestValue) {
-        bestValue = pol.value;
-        bestSolution = pol.sol;
-        if (history.length) history[history.length - 1] = bestValue;
-      }
+      if (history.length) history[history.length - 1] = bestValue;
     }
 
     var t1 = (typeof performance !== 'undefined' && performance.now) ? performance.now() : Date.now();
@@ -487,6 +540,8 @@
     for (var s = 0; s < dims; s += 2) stations.push([bestSolution[s], bestSolution[s + 1]]);
 
     return {
+      algorithm: algorithm,
+      sources: guided ? sources.map(function (s) { return { p: s.p.slice() }; }) : undefined,
       stations: stations,
       bestDistance: bestValue,
       initialBest: initialBest,
@@ -506,8 +561,25 @@
     };
   }
 
+  // 三种迭代算法从同一批初始布局出发，分别消耗 SN + 2 × SN × cycles 次评估。
+  function compare(config, hooks) {
+    var cfg = Object.assign({}, config, {
+      seed: String(config.seed == null || config.seed === '' ? Date.now() : config.seed),
+      fixedBudget: true, repair: true, polish: false
+    });
+    var methods = [];
+    var order = ['gabc', 'abc', 'ga', 'greedy'];
+    for (var i = 0; i < order.length; i++) {
+      var result = run(Object.assign({}, cfg, { algorithm: order[i] }), hooks);
+      methods.push(result);
+      if (result.stopped) break;
+    }
+    return { methods: methods, seedInput: cfg.seed };
+  }
+
   return {
     run: run,
+    compare: compare,
     computeFitness: computeFitness,
     roulette: roulette,
     pointInPoly: pointInPoly,

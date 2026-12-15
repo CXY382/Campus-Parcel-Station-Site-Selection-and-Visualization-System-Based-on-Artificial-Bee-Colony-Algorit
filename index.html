@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#f5f7f3">
   <title>CampusBee · 校园驿站选址优化</title>
-  <link rel="stylesheet" href="style.css">
+  <link rel="stylesheet" href="style.css?v=gabc-1">
 </head>
 <body>
   <header class="topbar">
@@ -18,8 +18,8 @@
     <section class="hero">
       <div class="eyebrow">CAMPUS LOGISTICS · SITE OPTIMIZATION</div>
       <h1>把驿站放在<br><em>更方便的位置。</em></h1>
-      <p>导入校园需求点和快递量，设置驿站数量、可选区域与禁建区域，再用人工蜂群算法联合搜索多个驿站的位置。每个需求点由最近的驿站服务。</p>
-      <div class="hero-tags"><span>多站点选址</span><span>ABC 全流程</span><span>结果可导出</span></div>
+      <p>设置快递需求、驿站数量和禁建区域。用全局最优引导人工蜂群算法（GABC）规划驿站位置，再与 ABC、遗传算法和贪心增站比较取件距离。</p>
+      <div class="hero-tags"><span>多站点选址</span><span>GABC 主方案</span><span>四种方案对比</span></div>
     </section>
 
     <section class="workspace" id="workspace">
@@ -27,7 +27,7 @@
       <div class="work-grid">
         <aside class="panel settings">
           <div class="panel-heading"><h3>优化设置</h3><button class="icon-button" id="resetBtn" title="恢复示例数据">↺</button></div>
-          <label class="label-row" for="foodCount">蜜源数量 <output id="foodCountOut">24</output></label>
+          <label class="label-row" for="foodCount">蜜源数 / 种群规模 <output id="foodCountOut">24</output></label>
           <input id="foodCount" type="range" min="8" max="60" step="4" value="24">
           <label class="label-row" for="stationCount">驿站数量 <output id="stationCountOut">3</output></label>
           <input id="stationCount" type="range" min="1" max="8" step="1" value="3">
@@ -40,9 +40,9 @@
           <label class="label-row" for="scale">每坐标单位距离 <output id="scaleOut">50 m</output></label>
           <input id="scale" type="range" min="10" max="100" step="5" value="50">
           <div class="form-note">目标：最小化需求量加权平均直线距离。地图坐标范围为 −10 至 10。</div>
-          <button class="button button-primary run-button" id="runBtn">运行 ABC 选址</button>
+          <button class="button button-primary run-button" id="runBtn">运行 GABC 与三种对照</button>
           <button class="button button-soft full" id="btnStop" type="button" hidden>停止搜索</button>
-          <div class="run-status" id="runStatus">等待开始</div>
+          <div class="run-status" id="runStatus" role="status">等待开始</div>
           <hr>
           <h3 class="small-heading">选址约束</h3>
           <label class="check-row"><input id="useConstraints" type="checkbox" checked> 启用可选区和禁建区</label>
@@ -53,21 +53,46 @@
         </aside>
 
         <section class="panel map-panel">
-          <div class="map-heading"><div><h3>校园需求与候选驿站</h3><span id="mapSummary">等待运行</span></div><div class="legend"><span><i class="dot demand"></i>需求点</span><span><i class="dot bee"></i>蜂群蜜源</span><span><i class="dot best"></i>ABC 推荐驿站</span><span><i class="dot greedy"></i>贪心增站</span><span><i class="dot random"></i>随机布局</span><span><i class="swatch allowed"></i>可选区域</span><span><i class="swatch forbidden"></i>禁建区域</span></div></div>
-          <div class="map-wrap"><canvas id="mapCanvas" aria-label="校园驿站选址地图"></canvas><div class="map-tip" id="mapTip">示意坐标平面（非 GPS）。选择地点类型后地图选址；绘制禁建区时逐点点击边界。</div></div>
-          <div class="map-actions"><select id="placeType" aria-label="新增地点类型"><option>教学楼</option><option>食堂</option><option>图书馆</option><option>体育场</option><option>宿舍区</option><option>自定义地点</option></select><label class="parcel-input">日件量 <input id="placeParcels" type="number" min="1" step="1" value="50"></label><button class="button button-soft" id="placeModeBtn">＋ 地图选址</button><button class="button button-soft" id="clearBeeBtn">清除候选点</button><span id="mapCoords">坐标：—</span></div>
-          <div class="results-heading"><h3>方案对比</h3><div class="result-actions"><span>需求加权平均直线距离</span><button class="text-button" id="exportCsv">导出 CSV</button><button class="text-button" id="exportJson">导出 JSON</button></div></div>
-          <div class="comparison" id="comparison"><div class="empty-state">运行算法后展示各方案结果</div></div>
+          <div class="map-heading">
+            <div><h3>校园需求与候选驿站</h3><span id="mapSummary">等待运行</span></div>
+            <div class="legend">
+              <span><i class="dot demand"></i>需求点</span><span><i class="dot bee"></i>GABC 蜜源</span>
+              <span><i class="swatch allowed"></i>可选区域</span><span><i class="swatch forbidden"></i>禁建区域</span>
+            </div>
+          </div>
+          <div class="map-switch" id="mapSwitch" role="group" aria-label="地图显示方案" hidden></div>
+          <div class="map-wrap"><canvas id="mapCanvas" aria-label="校园驿站选址地图"></canvas></div>
+          <div class="map-tip" id="mapTip">示意坐标平面（非 GPS）。选择地点类型后地图选址；绘制禁建区时逐点点击边界。</div>
+          <div class="map-actions"><select id="placeType" aria-label="新增地点类型"><option>教学楼</option><option>食堂</option><option>图书馆</option><option>体育场</option><option>宿舍区</option><option>自定义地点</option></select><label class="parcel-input">日件量 <input id="placeParcels" type="number" min="1" step="1" value="50"></label><button class="button button-soft" id="placeModeBtn">＋ 地图选址</button><button class="button button-soft" id="clearBeeBtn">清除蜜源点</button><span id="mapCoords">坐标：—</span></div>
+          <div class="results-heading">
+            <h3>方案对比</h3>
+            <div class="result-actions"><span>加权平均距离越短越好</span><button class="text-button" id="exportCsv">导出 CSV</button><button class="text-button" id="exportJson">导出 JSON</button></div>
+          </div>
+          <div class="comparison" id="comparison" aria-live="polite">
+            <div class="empty-state">运行后将在此展示 GABC、ABC、遗传算法和贪心增站的结果</div>
+          </div>
+          <p id="comparisonNote" hidden></p>
         </section>
       </div>
 
       <div class="metrics-grid" id="metricsGrid">
-        <article class="metric-card"><span>ABC 选址距离</span><strong id="bestDistance">—</strong></article>
-        <article class="metric-card"><span>相对初始蜂群改善</span><strong id="improvement">—</strong></article>
-        <article class="metric-card"><span>推荐驿站数量与坐标</span><strong id="bestPosition">—</strong></article>
-        <article class="metric-card"><span>函数评估次数</span><strong id="evaluations">—</strong></article>
+        <article class="metric-card"><span>GABC 加权平均距离</span><strong id="bestDistance">—</strong></article>
+        <article class="metric-card"><span>GABC 较初始最优改善</span><strong id="improvement">—</strong></article>
+        <article class="metric-card"><span>GABC 推荐驿站与坐标</span><strong id="bestPosition">—</strong></article>
+        <article class="metric-card"><span>GABC 函数评估次数</span><strong id="evaluations">—</strong></article>
       </div>
-      <section class="panel convergence-panel"><div class="results-heading"><h3>收敛过程</h3><span>横轴：迭代代数 · 纵轴：历史最优加权平均距离（m）</span></div><canvas id="convergence" aria-label="ABC 收敛曲线，横轴为迭代代数，纵轴为历史最优加权平均距离，单位米"></canvas></section>
+      <section class="panel convergence-panel">
+        <div class="results-heading"><h3>收敛过程</h3><span>每轮历史最优加权平均距离（m）</span></div>
+        <div class="curve-legend">
+          <span><i></i>GABC</span><span><i></i>ABC</span><span><i></i>GA</span>
+          <small>贪心增站逐个添加驿站，最终距离见方案对比。</small>
+        </div>
+        <canvas id="convergence" aria-label="GABC、ABC 与 GA 的收敛曲线，横轴为迭代轮数，纵轴为加权平均距离，单位米"></canvas>
+        <div class="curve-inspector" id="curveInspector" hidden>
+          <label for="cyclePicker" id="cycleReadout"></label>
+          <input type="range" id="cyclePicker" aria-label="查看各轮的最优距离" min="0" step="1">
+        </div>
+      </section>
     </section>
 
     <section class="section panel data-panel" id="demand">
@@ -78,11 +103,11 @@
     </section>
 
     <section class="section method-section" id="method">
-      <div class="section-title"><div><div class="eyebrow">03 / MODEL</div><h2>模型与算法</h2></div><p>候选方案由多个驿站坐标组成；每个需求点由最近的驿站服务，蜂群搜索这些驿站的组合位置。</p></div>
+      <div class="section-title"><div><div class="eyebrow">03 / MODEL</div><h2>模型与算法</h2></div><p>每个解由 K 个驿站的坐标组成。四种方法共用需求数据、驿站数、距离尺度和区域约束。</p></div>
       <div class="method-grid">
         <article class="method-card"><span class="method-number">01</span><h3>目标函数</h3><p>按每个需求点的日快递量加权，计算该需求点到最近驿站的平均直线距离。</p><code>Σ(快递量ᵢ × minⱼ 距离ᵢⱼ) / Σ快递量ᵢ</code></article>
-        <article class="method-card"><span class="method-number">02</span><h3>可行性约束</h3><p>每个驿站都必须落在可选区域内，且不能进入禁建多边形。不可行蜜源会被拒绝。</p><code>∀j: allowed(xⱼ,yⱼ) ∧ ¬forbidden(xⱼ,yⱼ)</code></article>
-        <article class="method-card"><span class="method-number">03</span><h3>驿站数量</h3><p>驿站数量由使用者设定，算法在固定数量下优化位置；增减数量后可重新运行并比较距离变化。</p><code>1 ≤ K ≤ 8 · 固定 K 优化位置</code></article>
+        <article class="method-card"><span class="method-number">02</span><h3>GABC 主算法</h3><p>雇佣蜂和观察蜂参考邻近蜜源，并向历史最优布局靠近。侦察蜂会重新探索停滞的蜜源。引导系数 ψ 在 0 到 1.5 之间随机取值。</p><code>v = x + φ(x − xₖ) + ψ(x* − x)</code></article>
+        <article class="method-card"><span class="method-number">03</span><h3>三种对照</h3><p>ABC 保留差分搜索，GA 通过选择、交叉和变异更新布局，贪心法每次增加一个站点。三种迭代算法共享初始种群和评估预算。</p><code>每轮评估次数 = 2 × 种群规模</code></article>
       </div>
       <p class="disclaimer">本软件用于选址教学与方案比较。示例地图和演示快递量为模拟数据；直线距离不等于真实道路步行距离。</p>
     </section>
@@ -112,9 +137,8 @@
       <p class="api-note">开发版账户数据保存在本地运行的 SQLite 数据库中。正式发布前需部署 HTTPS 服务并配置安全策略。</p>
     </section>
   </div>
-  <script src="core/abc.js"></script>
-  <script src="core/abc-client.js"></script>
-  <script src="app.js"></script>
-<script>document.getElementById("btnStop").addEventListener("click",()=>window.__campusbeeStop&&window.__campusbeeStop());</script>
+  <script src="core/abc.js?v=gabc-1"></script>
+  <script src="core/abc-client.js?v=gabc-1"></script>
+  <script src="app.js?v=gabc-1"></script>
 </body>
 </html>

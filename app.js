@@ -11,71 +11,397 @@ const DEFAULT_AREAS={allowed:[[-9,-9],[9,-9],[9,9],[-9,9]],forbidden:[
   {name:'教学楼群',polygon:[[-2.7,.5],[.1,.5],[.1,3.2],[-2.7,3.2]]},
   {name:'湖区',polygon:[[1.2,-1],[4.3,-1],[4.3,1.6],[1.2,1.6]]}
 ]};
-let demands=structuredClone(DEFAULT_DEMAND),areas=structuredClone(DEFAULT_AREAS),sources=[],best=null,history=[],results=[],evals=0,adding=false,drawingArea=false,areaPoints=[],areaPointer=null,scale=50,lastRun=null;
+let demands = structuredClone(DEFAULT_DEMAND), areas = structuredClone(DEFAULT_AREAS);
+let adding = false, drawingArea = false, areaPoints = [], areaPointer = null, scale = 50;
+let sources = [], best = null, results = [], lastRun = null, runningJob = null;
+let mapMode = 'all', curves = {};
+const METHODS = {
+  gabc:   { name: 'GABC',        prefix: 'S', color: '#7145bd', dash: [] },
+  abc:    { name: 'ABC',         prefix: 'A', color: '#11795e', dash: [9, 4] },
+  ga:     { name: 'GA 遗传算法', prefix: 'G', color: '#2875bb', dash: [2, 4] },
+  greedy: { name: '贪心增站',    prefix: 'H', color: '#d94f46' }
+};
 function esc(s){return String(s).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;').replaceAll("'",'&#39;')}
-function rand(min,max){return min+Math.random()*(max-min)}
-function parseAreas(){let parsed;try{parsed=JSON.parse($('#constraintJson').value)}catch(e){throw new Error('区域 JSON 格式错误：'+e.message)}if(!parsed||!Array.isArray(parsed.allowed)||parsed.allowed.length<3)throw new Error('可选区域必须是至少包含 3 个顶点的多边形');if(!Array.isArray(parsed.forbidden))throw new Error('forbidden 必须是数组');const check=poly=>Array.isArray(poly)&&poly.length>=3&&poly.every(p=>Array.isArray(p)&&p.length===2&&p.every(n=>Number.isFinite(+n)&&+n>=-10&&+n<=10));if(!check(parsed.allowed)||!parsed.forbidden.every(z=>z&&check(z.polygon)))throw new Error('多边形顶点需为 [x,y]，坐标范围 −10 至 10');return parsed}
+function parseAreas(){let parsed;try{parsed=JSON.parse($('#constraintJson').value)}catch(e){throw new Error('区域 JSON 格式错误：'+e.message)}if(!parsed||!Array.isArray(parsed.allowed)||parsed.allowed.length<3)throw new Error('可选区域必须是至少包含 3 个顶点的多边形');if(!Array.isArray(parsed.forbidden))throw new Error('forbidden 必须是数组');const check=poly=>Array.isArray(poly)&&poly.length>=3&&poly.every(p=>Array.isArray(p)&&p.length===2&&p.every(n=>Number.isFinite(+n)&&+n>=-10&&+n<=10));if(!check(parsed.allowed)||!parsed.forbidden.every(z=>z&&check(z.polygon)))throw new Error('多边形顶点需为 [x,y]，坐标范围 −10 至 10');parsed.allowed=parsed.allowed.map(p=>p.map(Number));parsed.forbidden.forEach(z=>z.polygon=z.polygon.map(p=>p.map(Number)));return parsed}
 function renderForbiddenList(){$('#forbiddenList').innerHTML=areas.forbidden.map((z,i)=>`<div class="area-row" data-area="${i}"><span class="area-swatch"></span><input data-area-name="${i}" aria-label="禁建区名称" value="${esc(z.name||`禁建区 ${i+1}`)}"><small>${z.polygon.length} 个顶点</small><button class="remove-row" data-area-remove="${i}" aria-label="删除禁建区">×</button></div>`).join('')||'<div class="area-empty">还没有自定义禁建区</div>'}
 function syncAreasUI(){areas.forbidden.forEach((z,i)=>{if(!z.name)z.name=`禁建区 ${i+1}`});$('#constraintJson').value=JSON.stringify(areas,null,2);renderForbiddenList();drawMap()}
-function pointInPoly(p,poly){let inside=false;for(let i=0,j=poly.length-1;i<poly.length;j=i++){const [xi,yi]=poly[i],[xj,yj]=poly[j];if(((yi>p[1])!==(yj>p[1]))&&(p[0]<(xj-xi)*(p[1]-yi)/(yj-yi||1e-12)+xi))inside=!inside}return inside}
-function feasible(p){if(p.some(v=>v< -10||v>10))return false;if($('#useConstraints').checked){if(!pointInPoly(p,areas.allowed))return false;if(areas.forbidden.some(z=>pointInPoly(p,z.polygon)))return false}return true}
 function stationPoints(solution){return Array.from({length:solution.length/2},(_,i)=>[solution[i*2],solution[i*2+1]])}
-function validSolution(solution){return stationPoints(solution).every(feasible)}
-function objective(solution){evals++;const stations=stationPoints(solution);if(!stations.length||!validSolution(solution)||!demands.length)return Infinity;const total=demands.reduce((s,d)=>s+d.parcels,0);return demands.reduce((s,d)=>{const nearest=Math.min(...stations.map(p=>Math.hypot(p[0]-d.x,p[1]-d.y)));return s+d.parcels*nearest*scale},0)/total}
-function randomFeasible(){for(let i=0;i<12000;i++){const p=[rand(-10,10),rand(-10,10)];if(feasible(p))return p}throw new Error('当前约束下找不到可行选址，请扩大可选区域或调整禁建区。')}
-function randomSolution(count){return Array.from({length:count},()=>randomFeasible()).flat()}
-function greedySolution(count){const candidates=Array.from({length:Math.max(80,count*40)},()=>randomFeasible());const selected=[];while(selected.length<count){let bestPoint=null,bestValue=Infinity;for(const point of candidates){const value=objective([...selected.flat(),...point]);if(value<bestValue){bestValue=value;bestPoint=point}}selected.push(bestPoint||randomFeasible())}return selected.flat()}
-function clamp(v){return Math.max(-10,Math.min(10,v))}
-function roulette(weights){const sum=weights.reduce((a,b)=>a+b,0);let t=Math.random()*sum;for(let i=0;i<weights.length;i++){t-=weights[i];if(t<=0)return i}return weights.length-1}
 function renderTable(){const body=$('#demandBody');body.innerHTML=demands.map((d,i)=>`<tr data-i="${i}"><td><input data-k="name" aria-label="需求点名称" value="${esc(d.name)}"></td><td><input data-k="x" type="number" min="-10" max="10" step="0.1" value="${d.x}"></td><td><input data-k="y" type="number" min="-10" max="10" step="0.1" value="${d.y}"></td><td><input data-k="parcels" type="number" min="1" step="1" value="${d.parcels}"></td><td><button class="remove-row" data-remove="${i}" title="删除需求点">×</button></td></tr>`).join('');$('#demandCount').textContent=`${demands.length} 个需求点 · ${demands.reduce((a,d)=>a+d.parcels,0).toLocaleString()} 件/日`;drawMap()}
 function syncConfig(){scale=+$('#scale').value;$('#foodCountOut').value=$('#foodCount').value;$('#stationCountOut').value=$('#stationCount').value;$('#cyclesOut').value=$('#cycles').value;$('#limitOut').value=$('#limit').value;$('#scaleOut').value=scale+' m'}
-function invalidateResults(){if(!lastRun)return;lastRun=null;sources=[];best=null;history=[];results=[];evals=0;$('#comparison').innerHTML='<div class="empty-state">设置已更改，请重新运行 ABC 优化</div>';$('#bestDistance').textContent=$('#improvement').textContent=$('#bestPosition').textContent=$('#evaluations').textContent='—';$('#mapSummary').textContent='设置已更改';$('#runStatus').textContent='设置已更改，请重新运行';drawMap();drawChart()}
-function bestOf(list){return list.filter(x=>Number.isFinite(x.value)).reduce((a,b)=>!a||b.value<a.value?b:a,null)}
-function record(cycle){history.push({cycle,value:best.value})}
-let runningJob = null;
-async function runABC(){
-  if(runningJob)return;
-  if(demands.length<2)throw new Error('至少需要两个需求点');
-  if(demands.some(d=>!d.name.trim()||!Number.isFinite(d.x)||!Number.isFinite(d.y)||d.x< -10||d.x>10||d.y< -10||d.y>10||!Number.isFinite(d.parcels)||d.parcels<=0))throw new Error('请检查需求点名称、坐标和大于 0 的快递量。');
-  const n=+$(`#foodCount`).value,stationCount=+$(`#stationCount`).value,cycles=+$(`#cycles`).value,limit=+$(`#limit`).value;
-  const config={demands:demands.map(d=>({x:+d.x,y:+d.y,parcels:+d.parcels})),areas:$('#useConstraints').checked?areas:{},stationCount,foodCount:n,cycles,limit,scale,seed:($('#seed')&&$('#seed').value.trim())||undefined,fitnessMode:'moderate',moveMode:'mixed',repair:true,polish:true};
-  $('#runBtn').disabled=true;$('#runStatus').textContent='正在搜索…';
-  const stopBtn=$('#btnStop');stopBtn.hidden=false;window.__campusbeeStop=()=>runningJob&&runningJob.cancel();
-  runningJob=CampusBeeABCClient.start(config,{workerUrl:'core/abc-worker.js',onProgress:info=>{history=[{cycle:0,value:(info.history[0]??info.best)},...info.history.map((value,i)=>({cycle:i+1,value}))];$('#runStatus').textContent='第 '+info.cycle+' / '+cycles+' 代 · 当前最优 '+info.best.toFixed(1)+' m';drawChart()}});
-  let resultInitial=null;
-  try{
-    // 获取初始最优值用于曲线第 0 代；进度首包到达前先以首轮最优值代替。
-    const result=await runningJob.promise;
-    if(!Array.isArray(result.stations)||result.stations.length!==stationCount)throw new Error('算法返回的驿站数量与设置不一致，请重试。');
-    sources=[];evals=result.evals;best={p:result.stations.flat(),value:result.bestDistance};
-    history=[{cycle:0,value:result.initialBest},...result.history.map((value,i)=>({cycle:i+1,value}))];
-    const candidates=[{name:`贪心增站基线（${stationCount} 站）`,p:greedySolution(stationCount)},{name:`随机布局（${stationCount} 站）`,p:randomSolution(stationCount)},{name:`ABC 蜂群选址（${stationCount} 站）`,p:best.p,featured:true}];
-    results=candidates.map(c=>({...c,value:objective(c.p)}));
-    lastRun={initialBest:result.initialBest,areas:structuredClone(areas),demands:structuredClone(demands),results:structuredClone(results),cycles:result.cycles,foodCount:n,stationCount,limit,scale,evals,abcEvals:result.evals,history:structuredClone(history),stations:structuredClone(result.stations),seedInput:result.seedInput,seed:result.seed,fitnessMode:result.fitnessMode,moveMode:result.moveMode,improvement:result.improvement,stopped:result.stopped};
-    $('#runStatus').textContent='完成 '+result.cycles+' 轮搜索 · '+evals.toLocaleString()+' 次评估'+(result.stopped?' · 已中断':'');
-    renderResults(result.initialBest);drawMap();drawChart();
-  }catch(e){$('#runStatus').textContent='运行失败';toast(e.message||'ABC 运行失败')}
-  finally{runningJob=null;window.__campusbeeStop=null;stopBtn.hidden=true;$('#runBtn').disabled=false}
+
+function clearRun(message) {
+  if (runningJob) runningJob.cancel();
+  runningJob = null;
+  lastRun = best = null;
+  sources = [];
+  results = [];
+  curves = {};
+  mapMode = 'all';
+  $('#runBtn').disabled = false;
+  $('#btnStop').hidden = true;
+  $('#curveInspector').hidden = $('#comparisonNote').hidden = $('#mapSwitch').hidden = true;
+  $('#comparison').innerHTML = `<div class="empty-state">${esc(message)}</div>`;
+  for (const id of ['bestDistance','improvement','bestPosition','evaluations']) $('#'+id).textContent = '—';
+  $('#mapSummary').textContent = '等待运行';
+  $('#runStatus').textContent = message;
+  drawMap();
+  drawChart();
 }
-function formatStations(solution){return stationPoints(solution).map((p,i)=>`S${i+1}(${p[0].toFixed(1)}, ${p[1].toFixed(1)})`).join(' · ')}
-function renderResults(initialBest){const optimal=best.value;$('#comparison').innerHTML=results.map(r=>`<article class="compare-card ${r.featured?'featured':''}"><div class="compare-name">${esc(r.name)}</div><div class="compare-value">${Number.isFinite(r.value)?r.value.toFixed(1)+' m':'不可行'}</div><div class="compare-coord">${formatStations(r.p)}</div><div class="compare-delta">${r.featured?'蜂群搜索结果':!Number.isFinite(r.value)?'不满足选址约束':r.value>=optimal?'距 ABC '+(r.value-optimal).toFixed(1)+' m':'优于本次蜂群结果'}</div></article>`).join('');$('#bestDistance').textContent=optimal.toFixed(1)+' m';$('#improvement').textContent=initialBest>0?`${Math.max(0,(initialBest-optimal)/initialBest*100).toFixed(1)}%`:'0%';$('#bestPosition').textContent=`${stationPoints(best.p).length} 站：${formatStations(best.p)}`;$('#evaluations').textContent=evals.toLocaleString();$('#mapSummary').textContent=`ABC ${stationPoints(best.p).length} 站 · 加权平均距离 ${optimal.toFixed(1)} m`}
+
+function invalidateResults() {
+  if (lastRun || runningJob) clearRun('设置已更改，请重新运行四种方案');
+}
+
+function settings() {
+  return {
+    stationCount: +$('#stationCount').value, foodCount: +$('#foodCount').value,
+    cycles: +$('#cycles').value, limit: +$('#limit').value, scale,
+    seed: $('#seed').value.trim()
+  };
+}
+
+function validResults(rows, config) {
+  return Array.isArray(rows) && rows.length === 4 && Object.keys(METHODS).every((key, i) => {
+    const r = rows[i];
+    return r?.algorithm === key && Number.isFinite(r.value) && Number.isInteger(r.evals)
+      && Array.isArray(r.p) && r.p.length === config.stationCount * 2 && r.p.every(Number.isFinite)
+      && Array.isArray(r.history) && r.history.every(Number.isFinite)
+      && (key === 'greedy' ? !r.history.length :
+        r.history.length === config.cycles + 1 && r.history[config.cycles] === r.value);
+  });
+}
+
+async function runComparison() {
+  if (runningJob) return;
+  const currentAreas = parseAreas();
+  if (demands.length < 2) throw new Error('至少需要两个需求点');
+  if (demands.some(d => !d.name.trim() || !Number.isFinite(d.x) || !Number.isFinite(d.y)
+    || Math.abs(d.x) > 10 || Math.abs(d.y) > 10 || !Number.isFinite(d.parcels) || d.parcels <= 0)) {
+    throw new Error('请检查需求点名称、坐标和大于 0 的快递量。');
+  }
+  syncConfig();
+  areas = currentAreas;
+  clearRun('正在计算四种布局…');
+  syncAreasUI();
+  const config = settings();
+  const constraintsEnabled = $('#useConstraints').checked;
+  const job = CampusBeeABCClient.start({
+    ...config, compare: true, demands: structuredClone(demands),
+    areas: constraintsEnabled ? structuredClone(areas) : {}
+  }, {
+    onProgress(info) {
+      if (runningJob !== job) return;
+      curves[info.algorithm] = [info.initialBest, ...info.history];
+      $('#runStatus').textContent = `${METHODS[info.algorithm].name} · 第 ${info.cycle} / ${config.cycles} 轮 · ${info.best.toFixed(2)} m`;
+      drawChart();
+    }
+  });
+  runningJob = job;
+  $('#runBtn').disabled = true;
+  $('#btnStop').hidden = location.protocol === 'file:' || typeof Worker === 'undefined';
+  try {
+    const { methods, seedInput } = await job.promise;
+    if (runningJob !== job) return;
+    const rows = methods.map(r => ({
+      algorithm: r.algorithm, name: METHODS[r.algorithm].name,
+      p: r.stations.flat(), value: r.bestDistance, evals: r.evals,
+      history: r.history.length ? [r.initialBest, ...r.history] : []
+    }));
+    if (!validResults(rows, config)) throw new Error('方案不完整或驿站数量不符，请重新运行。');
+    const main = methods[0];
+    const run = {
+      ...config, seed: main.seed, seedInput, primary: 'gabc', constraintsEnabled,
+      areas: structuredClone(areas), demands: structuredClone(demands), results: rows,
+      stations: main.stations, initialBest: main.initialBest, improvement: main.improvement,
+      evals: main.evals, history: rows[0].history.map((value, cycle) => ({cycle, value})),
+      fitnessMode: main.fitnessMode, moveMode: main.moveMode, guidanceMax: 1.5,
+      gaCrossover: 0.9, gaMutation: 1 / (2 * config.stationCount)
+    };
+    renderResults(run, main.sources);
+  } catch (err) {
+    if (runningJob !== job) return;
+    clearRun('计算未完成，请检查设置后重试');
+    toast(err.message || '选址计算失败');
+  } finally {
+    if (runningJob === job) {
+      runningJob = null;
+      $('#btnStop').hidden = true;
+      $('#runBtn').disabled = false;
+    }
+  }
+}
+
+function formatStations(r, separator = ' · ') {
+  const prefix = METHODS[r.algorithm].prefix;
+  return stationPoints(r.p).map(([x,y],i) => `${prefix}${i+1} (${x.toFixed(2)}, ${y.toFixed(2)})`).join(separator);
+}
+
+function distanceDelta(r) {
+  const diff = Math.round(r.value*100) - Math.round(best.value*100);
+  if (r === best) return '主方案';
+  if (!diff) return '与 GABC 持平';
+  return `比 GABC ${diff > 0 ? '长' : '短'} ${(Math.abs(diff)/100).toFixed(2)} m`;
+}
+
+function renderResults(run, points) {
+  lastRun = run;
+  results = run.results;
+  best = results[0];
+  sources = points || [];
+  curves = Object.fromEntries(results.filter(r => r.history.length).map(r => [r.algorithm, r.history]));
+  const shortest = Math.min(...results.map(r => Math.round(r.value*100)));
+  const winners = results.filter(r => Math.round(r.value*100) === shortest);
+  $('#comparison').innerHTML = results.map(r => {
+    const key = r.algorithm, m = METHODS[key];
+    const badge = winners.includes(r) ? `<span class="winner">${winners.length > 1 ? '并列最短' : '本次最短'}</span>` : '';
+    return `<article class="compare-card ${r === best ? 'featured' : ''}" style="--accent:${m.color}">
+      <div class="compare-name"><i class="method-mark ${key}"></i>${m.name}${badge}</div>
+      <div class="compare-value">${r.value.toFixed(2)} <small>m</small></div>
+      <div class="compare-delta">${distanceDelta(r)}</div>
+      <div class="compare-meta">${run.stationCount} 站 · ${r.evals.toLocaleString()} 次评估</div>
+      <div class="compare-coord">${formatStations(r,'<br>')}</div>
+    </article>`;
+  }).join('');
+  $('#comparisonNote').hidden = false;
+  $('#comparisonNote').textContent = `本次种子 ${run.seedInput} · 以 0.01 m 精度比较，各方案均由最近驿站服务。`;
+  $('#bestDistance').textContent = best.value.toFixed(2) + ' m';
+  $('#improvement').textContent = (run.improvement*100).toFixed(2) + '%';
+  $('#bestPosition').textContent = `${run.stationCount} 站 · ${formatStations(best)}`;
+  $('#evaluations').textContent = best.evals.toLocaleString();
+  $('#runStatus').textContent = `已完成四种方案 · ${run.cycles} 轮搜索`;
+  $('#mapSwitch').hidden = false;
+  $('#mapSwitch').innerHTML = '<button data-map="all">全部方案</button>' + results.map(r => {
+    const key = r.algorithm, m = METHODS[key];
+    return `<button data-map="${key}" style="--accent:${m.color}"><i class="method-mark ${key}"></i>${m.name} · ${m.prefix}</button>`;
+  }).join('');
+  showMap('all');
+  $('#curveInspector').hidden = false;
+  $('#cyclePicker').max = run.cycles;
+  $('#cyclePicker').value = run.cycles;
+  drawChart();
+}
+
+function showMap(mode) {
+  mapMode = mode;
+  for (const button of $('#mapSwitch').querySelectorAll('button')) {
+    button.setAttribute('aria-pressed', String(button.dataset.map === mode));
+  }
+  const row = results.find(r => r.algorithm === mode) || best;
+  $('#mapSummary').textContent = `${METHODS[row.algorithm].name} · ${row.p.length/2} 站 · ${row.value.toFixed(2)} m${mode === 'all' ? ' · 虚线连接 GABC 驿站' : ''}`;
+  drawMap();
+}
+
+$('#mapSwitch').addEventListener('click', e => {
+  const btn = e.target.closest('[data-map]');
+  if (btn && best) showMap(btn.dataset.map);
+});
+
 function drawMap(){const r=canvas.getBoundingClientRect(),d=devicePixelRatio||1;if(!r.width||!r.height)return;canvas.width=Math.round(r.width*d);canvas.height=Math.round(r.height*d);const w=canvas.width,h=canvas.height,m={l:40*d,r:18*d,t:20*d,b:32*d},pw=w-m.l-m.r,ph=h-m.t-m.b,X=x=>m.l+(x+10)/20*pw,Y=y=>m.t+(10-y)/20*ph,pt=p=>[X(p[0]),Y(p[1])];ctx.clearRect(0,0,w,h);ctx.fillStyle='#f8faf6';ctx.fillRect(0,0,w,h);
   ctx.strokeStyle='#e5ebe4';ctx.lineWidth=d;ctx.font=`${9*d}px sans-serif`;ctx.fillStyle='#839089';ctx.textAlign='center';for(let v=-10;v<=10;v+=2){ctx.beginPath();ctx.moveTo(X(v),m.t);ctx.lineTo(X(v),h-m.b);ctx.stroke();ctx.fillText(v,X(v),h-10*d);ctx.beginPath();ctx.moveTo(m.l,Y(v));ctx.lineTo(w-m.r,Y(v));ctx.stroke();if(v<10){ctx.textAlign='right';ctx.fillText(v,m.l-7*d,Y(v)+3*d);ctx.textAlign='center'}}
   {const active=$('#useConstraints').checked,poly=(points,color,stroke)=>{ctx.beginPath();points.forEach((p,i)=>{const q=pt(p);i?ctx.lineTo(q[0],q[1]):ctx.moveTo(q[0],q[1])});ctx.closePath();ctx.fillStyle=color;ctx.fill();ctx.strokeStyle=stroke;ctx.lineWidth=1.5*d;ctx.stroke()};poly(areas.allowed,active?'#67aa781e':'#67aa780c',active?'#62a875':'#a8baa9');for(const z of areas.forbidden)poly(z.polygon,active?'#d875642e':'#d8756412',active?'#d87564':'#b9aaa6')}
   if(drawingArea&&areaPoints.length){const draft=[...areaPoints,...(areaPointer?[areaPointer]:[])];ctx.beginPath();draft.forEach((p,i)=>{const q=pt(p);i?ctx.lineTo(q[0],q[1]):ctx.moveTo(q[0],q[1])});ctx.strokeStyle='#d87564';ctx.lineWidth=2*d;ctx.setLineDash([5*d,4*d]);ctx.stroke();ctx.setLineDash([]);for(const p of areaPoints){const q=pt(p);ctx.beginPath();ctx.arc(q[0],q[1],4*d,0,Math.PI*2);ctx.fillStyle='#d87564';ctx.fill()}}
-  if(best&&demands.length){ctx.save();ctx.setLineDash([4*d,4*d]);ctx.strokeStyle='#167b6368';ctx.lineWidth=1*d;const stations=stationPoints(best.p);for(const dem of demands){const nearest=stations.reduce((a,p)=>Math.hypot(p[0]-dem.x,p[1]-dem.y)<Math.hypot(a[0]-dem.x,a[1]-dem.y)?p:a,stations[0]),a=pt(nearest),q=pt([dem.x,dem.y]);ctx.beginPath();ctx.moveTo(...a);ctx.lineTo(...q);ctx.stroke()}ctx.restore()}
-  for(const dem of demands){const [x,y]=pt([dem.x,dem.y]),rad=(4+Math.sqrt(dem.parcels)*.45)*d;ctx.beginPath();ctx.arc(x,y,rad,0,Math.PI*2);ctx.fillStyle='#e9854b';ctx.fill();ctx.lineWidth=2*d;ctx.strokeStyle='#fff';ctx.stroke();ctx.font=`${9*d}px sans-serif`;ctx.textAlign='left';ctx.fillStyle='#394b44';ctx.fillText(`${dem.name} · ${dem.parcels}`,x+rad+3*d,y+3*d)}
+  const shown = results.find(r => r.algorithm === mapMode) || best;
+  if(shown&&demands.length){ctx.save();ctx.setLineDash([4*d,4*d]);ctx.strokeStyle=METHODS[shown.algorithm].color+'80';ctx.lineWidth=1*d;const stations=stationPoints(shown.p);for(const dem of demands){const nearest=stations.reduce((a,p)=>Math.hypot(p[0]-dem.x,p[1]-dem.y)<Math.hypot(a[0]-dem.x,a[1]-dem.y)?p:a,stations[0]),a=pt(nearest),q=pt([dem.x,dem.y]);ctx.beginPath();ctx.moveTo(...a);ctx.lineTo(...q);ctx.stroke()}ctx.restore()}
+  if (mapMode === 'all' || mapMode === 'gabc') {
   for(const s of sources)for(const station of stationPoints(s.p)){const [x,y]=pt(station);ctx.beginPath();ctx.arc(x,y,2.2*d,0,Math.PI*2);ctx.fillStyle='#edb83466';ctx.fill()}
-  const drawBaseline=(name,color,short)=>{const result=results.find(r=>r.name.startsWith(name));if(!result||!Number.isFinite(result.value))return;stationPoints(result.p).forEach((station,i)=>{const [x,y]=pt(station);ctx.beginPath();ctx.arc(x,y,8*d,0,Math.PI*2);ctx.fillStyle='#f8faf6';ctx.fill();ctx.lineWidth=2.5*d;ctx.strokeStyle=color;ctx.stroke();ctx.font=`600 ${9*d}px sans-serif`;ctx.fillStyle=color;ctx.textAlign='center';ctx.fillText(`${short}${i+1}`,x,y-11*d)})};drawBaseline('贪心增站基线','#dc7564','G');drawBaseline('随机布局','#468bbd','R');
-  if(best){stationPoints(best.p).forEach((station,i)=>{const [x,y]=pt(station);ctx.beginPath();ctx.arc(x,y,8*d,0,Math.PI*2);ctx.fillStyle='#167b63';ctx.fill();ctx.lineWidth=3*d;ctx.strokeStyle='#fff';ctx.stroke();ctx.beginPath();ctx.arc(x,y,12*d,0,Math.PI*2);ctx.strokeStyle='#167b6366';ctx.lineWidth=1.5*d;ctx.stroke();ctx.font=`600 ${10*d}px sans-serif`;ctx.fillStyle='#0d654f';ctx.textAlign='center';ctx.fillText(`S${i+1}`,x,y-16*d)})}
+  }
+  const labels = [];
+  for (const dem of demands) {
+    const [x,y] = pt([dem.x,dem.y]), rad = (4+Math.sqrt(Math.max(0,dem.parcels))*.45)*d;
+    ctx.beginPath();
+    ctx.arc(x,y,rad,0,Math.PI*2);
+    ctx.fillStyle = '#e9854b';
+    ctx.fill();
+    ctx.lineWidth = 2*d;
+    ctx.strokeStyle = '#fff';
+    ctx.stroke();
+    ctx.font = `${11*d}px sans-serif`;
+    ctx.textAlign = 'left';
+    ctx.fillStyle = '#394b44';
+    const name = `${dem.name} · ${dem.parcels}`;
+    const width = ctx.measureText(name).width;
+    const left = x+rad+6*d+width > w ? x-rad-6*d-width : x+rad+6*d;
+    ctx.fillText(name,left,y+3*d);
+    labels.push([left,y-8*d,left+width,y+5*d]);
+  }
+
+  // 保持站点坐标不变，重叠时用不同半径的外圈与错开的编号区分。
+  const marks = [];
+  for (const result of results) {
+    const key = result.algorithm, method = METHODS[key];
+    if (mapMode !== 'all' && mapMode !== key) continue;
+    stationPoints(result.p).forEach((station,i) => {
+      const [x,y] = pt(station);
+      const nearby = marks.filter(p => Math.hypot(p.x-x,p.y-y) < 8*d);
+      const radius = nearby.length ? Math.max(...nearby.map(p => p.radius)) + 4*d : (key === 'gabc' ? 7 : 8)*d;
+      marks.push({x,y,radius,key,color:method.color,label:method.prefix+(i+1)});
+    });
+  }
+  for (const {x,y,radius,key,color} of marks.slice().reverse()) {
+    ctx.beginPath();
+    ctx.arc(x,y,radius,0,Math.PI*2);
+    if (key === 'gabc' || key === 'abc' && radius <= 8*d) {
+      ctx.fillStyle = color;
+      ctx.fill();
+      ctx.strokeStyle = '#fff';
+    } else {
+      ctx.strokeStyle = color;
+    }
+    ctx.lineWidth = 2.5*d;
+    ctx.stroke();
+  }
+  ctx.font = `bold ${11*d}px sans-serif`;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  for (const {x,y,radius,color,label} of marks) {
+    const outer = marks.reduce((largest,other) => {
+      const dist = Math.hypot(other.x-x,other.y-y);
+      return dist < 8*d ? Math.max(largest,other.radius+dist) : largest;
+    },radius);
+    const gap = outer+9*d, half = ctx.measureText(label).width/2+2*d;
+    const options = [[0,-1],[0,1],[-1,0],[1,0],[-1,-1],[1,1],[-1,1],[1,-1]];
+    for (const [dx,dy] of options) {
+      const u = x+dx*(gap+half/2), v = y+dy*gap;
+      if (u < half || u+half > w || v < 7*d || v+7*d > h) continue;
+      if (labels.some(([l,t,r,b]) => u+half>l && u-half<r && v+7*d>t && v-7*d<b)) continue;
+      if (marks.some(p => Math.hypot(u-p.x,v-p.y) < p.radius+6*d)) continue;
+      ctx.strokeStyle = '#fffffff2';
+      ctx.lineWidth = 3*d;
+      ctx.strokeText(label,u,v);
+      ctx.fillStyle = color;
+      ctx.fillText(label,u,v);
+      labels.push([u-half,v-7*d,u+half,v+7*d]);
+      break;
+    }
+  }
+  ctx.textBaseline = 'alphabetic';
   $('#mapCoords').textContent=adding?'添加模式：点击地图放置需求点':`地图范围 −10 至 10 · 1 单位 = ${scale} m`;
 }
-function drawChart(){const c=$('#convergence'),r=c.getBoundingClientRect(),d=devicePixelRatio||1;if(!r.width)return;c.width=Math.round(r.width*d);c.height=Math.round(r.height*d);const x=c.getContext('2d'),w=c.width,h=c.height,pad={l:62*d,r:12*d,t:12*d,b:34*d},plotW=w-pad.l-pad.r,plotH=h-pad.t-pad.b,values=history.map(p=>p.value),rawMin=values.length?Math.min(...values):0,rawMax=values.length?Math.max(...values):1,rawSpan=rawMax-rawMin,extra=rawSpan?rawSpan*.08:Math.max(Math.abs(rawMax)*.02,1),lo=rawMin-extra,hi=rawMax+extra,span=hi-lo,maxCycle=history.length?Math.max(1,history[history.length-1].cycle):Math.max(1,+$('#cycles').value),xAt=cycle=>pad.l+cycle/maxCycle*plotW,yAt=value=>pad.t+(hi-value)/span*plotH;x.clearRect(0,0,w,h);x.font=`${11*d}px sans-serif`;x.lineWidth=d;x.strokeStyle='#e8eee8';x.fillStyle='#75837c';x.textAlign='right';x.textBaseline='middle';for(let i=0;i<=4;i++){const y=pad.t+plotH*i/4,value=hi-span*i/4,label=value.toFixed(span>20?0:span>2?1:2);x.beginPath();x.moveTo(pad.l,y);x.lineTo(w-pad.r,y);x.stroke();x.fillText(label,pad.l-8*d,y)}x.textAlign='center';x.textBaseline='top';for(let i=0;i<=4;i++){const cycle=Math.round(maxCycle*i/4),xx=xAt(cycle);x.beginPath();x.moveTo(xx,pad.t);x.lineTo(xx,pad.t+plotH);x.stroke();x.fillText(String(cycle),xx,pad.t+plotH+5*d)}x.fillStyle='#62726b';x.textBaseline='bottom';x.fillText('迭代代数',pad.l+plotW/2,h-1*d);x.save();x.translate(12*d,pad.t+plotH/2);x.rotate(-Math.PI/2);x.textBaseline='top';x.fillText('平均距离（m）',0,0);x.restore();if(history.length<2)return;x.beginPath();history.forEach((p,i)=>{const xx=xAt(p.cycle),yy=yAt(p.value);i?x.lineTo(xx,yy):x.moveTo(xx,yy)});x.strokeStyle='#167b63';x.lineWidth=2*d;x.stroke();x.lineTo(xAt(history[history.length-1].cycle),pad.t+plotH);x.lineTo(xAt(history[0].cycle),pad.t+plotH);x.closePath();const g=x.createLinearGradient(0,pad.t,0,pad.t+plotH);g.addColorStop(0,'#167b6324');g.addColorStop(1,'#167b6300');x.fillStyle=g;x.fill()}
+
+function drawChart() {
+  const canvas = $('#convergence'), bounds = canvas.getBoundingClientRect(), d = devicePixelRatio || 1;
+  const w = bounds.width, h = bounds.height;
+  if (!w || !h) return;
+  canvas.width = Math.round(w*d);
+  canvas.height = Math.round(h*d);
+  const c = canvas.getContext('2d');
+  c.scale(d,d);
+  const all = Object.values(curves).flat();
+  const low = all.length ? Math.min(...all) : 0, high = all.length ? Math.max(...all) : 1;
+  const margin = Math.max((high-low)*0.08,0.05);
+  const min = Math.max(0,low-margin), max = high+margin, span = max-min;
+  const left = 75, right = w-18, top = 12, bottom = h-42;
+  const cycles = +$('#cycles').value;
+  const X = i => left+(right-left)*i/cycles;
+  const Y = v => top+(bottom-top)*(max-v)/span;
+  c.font = '12px sans-serif';
+  c.fillStyle = '#52695f';
+  c.strokeStyle = '#e1e9e3';
+  c.textAlign = 'right';
+  c.textBaseline = 'middle';
+  for (let i=0;i<=4;i++) {
+    const value = max-span*i/4, y = Y(value);
+    c.beginPath(); c.moveTo(left,y); c.lineTo(right,y); c.stroke();
+    c.fillText(value.toFixed(span > 10 ? 1 : 2),left-7,y);
+  }
+  c.textAlign = 'center';
+  const ticks = w > 600 ? 10 : 4;
+  for (let i=0;i<=ticks;i++) {
+    const cycle = Math.round(cycles*i/ticks), x = X(cycle);
+    c.beginPath(); c.moveTo(x,top); c.lineTo(x,bottom); c.stroke();
+    c.fillText(String(cycle),x,bottom+13);
+  }
+  c.fillText('迭代轮数',(left+right)/2,h-8);
+  c.save();
+  c.translate(10,(top+bottom)/2);
+  c.rotate(-Math.PI/2);
+  c.fillText('平均距离（m）',0,0);
+  c.restore();
+  if (!all.length) return;
+  // 主曲线用宽实线，两个对照分别用虚线和点线，便于识别重合区间。
+  for (const [key,series] of Object.entries(curves)) {
+    c.strokeStyle = METHODS[key].color;
+    c.lineWidth = key === 'gabc' ? 3.5 : 2;
+    c.setLineDash(METHODS[key].dash);
+    c.beginPath();
+    series.forEach((v,i) => i ? c.lineTo(X(i),Y(v)) : c.moveTo(X(i),Y(v)));
+    c.stroke();
+  }
+  if (!lastRun) return;
+  const i = +$('#cyclePicker').value, x = X(i);
+  c.setLineDash([3,3]);
+  c.strokeStyle = '#84948c'; c.lineWidth = 1;
+  c.beginPath(); c.moveTo(x,top); c.lineTo(x,bottom); c.stroke();
+  const values = Object.entries(curves).map(([key,series]) => {
+    c.fillStyle = METHODS[key].color;
+    c.beginPath(); c.arc(x,Y(series[i]),3.5,0,Math.PI*2); c.fill();
+    return `<span style="color:${METHODS[key].color}">${key.toUpperCase()} ${series[i].toFixed(2)} m</span>`;
+  });
+  $('#cycleReadout').innerHTML = `<strong>第 ${i} 轮</strong>${values.join('')}`;
+}
+$('#cyclePicker').addEventListener('input', drawChart);
+$('#convergence').addEventListener('pointerdown', event => {
+  if (!lastRun) return;
+  const r = event.currentTarget.getBoundingClientRect();
+  $('#cyclePicker').value = Math.round((event.clientX-r.left-75)/(r.width-93)*lastRun.cycles);
+  drawChart();
+});
+
 function parseCSV(text){const lines=text.replace(/^\uFEFF/,'').split(/\r?\n/).filter(l=>l.trim());if(lines.length<2)throw new Error('CSV 至少需要表头和一行数据');const split=line=>{const out=[];let cell='',quoted=false;for(let i=0;i<line.length;i++){const c=line[i];if(c==='"'&&line[i+1]==='"'&&quoted){cell+='"';i++}else if(c==='"')quoted=!quoted;else if(c===','&&!quoted){out.push(cell.trim());cell=''}else cell+=c}out.push(cell.trim());return out};const head=split(lines[0]).map(x=>x.toLowerCase());const ix={name:head.indexOf('name'),x:head.indexOf('x'),y:head.indexOf('y'),parcels:head.indexOf('parcels')};if(ix.x<0||ix.y<0||ix.parcels<0)throw new Error('CSV 表头需包含 x,y,parcels，可选 name');return lines.slice(1).map((line,i)=>{const row=split(line),d={name:ix.name<0?`需求点${i+1}`:row[ix.name],x:+row[ix.x],y:+row[ix.y],parcels:+row[ix.parcels]};if(!d.name||![d.x,d.y,d.parcels].every(Number.isFinite)||d.x< -10||d.x>10||d.y< -10||d.y>10||d.parcels<=0)throw new Error(`第 ${i+2} 行数据无效`);return d})}
 function download(name,data,type='text/plain;charset=utf-8'){const a=document.createElement('a'),url=URL.createObjectURL(new Blob([data],{type}));a.href=url;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(url),500)}
-function exportJSON(){if(!lastRun)return toast('请先运行 ABC 优化');download('campusbee-result.json',JSON.stringify({software:'CampusBee',version:'1.1',generatedAt:new Date().toISOString(),...lastRun},null,2),'application/json')}
-function exportCSV(){if(!lastRun)return toast('请先运行 ABC 优化');const rows=[['方案','驿站编号','x','y','加权平均距离(m)']];for(const r of results)stationPoints(r.p).forEach((p,i)=>rows.push([r.name,`S${i+1}`,p[0].toFixed(4),p[1].toFixed(4),Number.isFinite(r.value)?r.value.toFixed(3):'不可行']));download('campusbee-comparison.csv','\uFEFF'+rows.map(r=>r.map(v=>`"${String(v).replaceAll('"','""')}"`).join(',')).join('\r\n'),'text/csv;charset=utf-8')}
-function exportReport(){if(!lastRun)return toast('请先运行 ABC 优化');const rows=results.flatMap(r=>stationPoints(r.p).map((p,i)=>`<tr><td>${esc(r.name)}</td><td>S${i+1}</td><td>${p[0].toFixed(3)}</td><td>${p[1].toFixed(3)}</td><td>${Number.isFinite(r.value)?r.value.toFixed(1)+' m':'不可行'}</td></tr>`)).join(''),dem=demands.map(d=>`<tr><td>${esc(d.name)}</td><td>${d.x}</td><td>${d.y}</td><td>${d.parcels}</td></tr>`).join('');const html=`<!doctype html><meta charset="utf-8"><title>CampusBee 选址实验报告</title><style>body{font:14px/1.7 Arial,'Microsoft YaHei',sans-serif;max-width:900px;margin:40px auto;color:#20312c}h1{color:#167b63}table{border-collapse:collapse;width:100%;margin:16px 0}td,th{border:1px solid #dce5dd;padding:8px;text-align:left}button{padding:9px 15px;background:#167b63;color:white;border:0;border-radius:5px}@media print{button{display:none}}</style><h1>校园快递驿站选址优化报告</h1><p>生成时间：${new Date().toLocaleString()} · 模型：ABC 人工蜂群算法 · 每坐标单位 ${scale} 米</p><h2>优化摘要</h2><p>推荐 ${stationPoints(best.p).length} 个驿站：${formatStations(best.p)}；加权平均直线距离：${best.value.toFixed(1)} m；相对初始蜂群改善：${((lastRun.initialBest-best.value)/lastRun.initialBest*100).toFixed(1)}%。</p><h2>方案比较</h2><table><thead><tr><th>方案</th><th>驿站</th><th>X</th><th>Y</th><th>加权平均距离</th></tr></thead><tbody>${rows}</tbody></table><h2>需求点数据</h2><table><thead><tr><th>需求点</th><th>X</th><th>Y</th><th>快递量/日</th></tr></thead><tbody>${dem}</tbody></table><p>区域约束：${$('#useConstraints').checked?'已启用':'未启用'}；驿站数 ${lastRun.stationCount}；蜜源数 ${lastRun.foodCount}；迭代 ${lastRun.cycles} 轮；侦察阈值 ${lastRun.limit}。</p><p><button onclick="window.print()">打印 / 另存为 PDF</button></p>`;const w=window.open('','_blank');if(!w)return toast('浏览器拦截了报告窗口，请允许本站打开新窗口');w.document.write(html);w.document.close()}
+function exportJSON() {
+  if (!lastRun) return toast('请先运行四种方案');
+  download('campusbee-result.json',JSON.stringify({
+    software: 'CampusBee', version: '1.2', generatedAt: new Date().toISOString(), ...lastRun
+  },null,2),'application/json');
+}
+
+function exportCSV() {
+  if (!lastRun) return toast('请先运行四种方案');
+  const rows = [['方案','角色','驿站编号','x','y','加权平均距离(m)','距离减去GABC距离(m)','函数评估次数']];
+  for (const r of results) {
+    const m = METHODS[r.algorithm];
+    stationPoints(r.p).forEach(([x,y],i) => rows.push([
+      m.name, r === best ? '主方案' : '对照', m.prefix+(i+1), x.toFixed(5), y.toFixed(5),
+      r.value.toFixed(4), (r.value-best.value).toFixed(4), r.evals
+    ]));
+  }
+  download('campusbee-comparison.csv','\uFEFF'+rows.map(r=>r.join(',')).join('\r\n'),'text/csv;charset=utf-8');
+}
+
+function exportReport() {
+  if (!lastRun) return toast('请先运行四种方案');
+  const rows = results.map(r => `<tr><td>${METHODS[r.algorithm].name}</td>
+    <td>${r.value.toFixed(2)} m</td><td>${distanceDelta(r)}</td>
+    <td>${r.evals.toLocaleString()}</td><td>${formatStations(r,'<br>')}</td></tr>`).join('');
+  const data = lastRun.demands.map(d => `<tr><td>${esc(d.name)}</td><td>${d.x}</td><td>${d.y}</td><td>${d.parcels}</td></tr>`).join('');
+  const html = `<!doctype html><html lang="zh-CN"><meta charset="utf-8">
+    <title>CampusBee 选址实验报告</title>
+    <style>
+      body{font:14px/1.7 Arial,'Microsoft YaHei',sans-serif;max-width:920px;margin:40px auto;padding:0 18px;color:#20312c;overflow-wrap:anywhere}
+      h1{color:#167b63}table{border-collapse:collapse;width:100%;margin:16px 0}tr{break-inside:avoid}
+      td,th{border:1px solid #dce5dd;padding:8px;text-align:left}th{background:#eff7f2}
+      button{padding:9px 15px;background:#167b63;color:white;border:0;border-radius:5px}@media print{button{display:none}}
+    </style>
+    <h1>校园快递驿站选址优化报告</h1>
+    <p>${new Date().toLocaleString()} · 随机种子 ${esc(lastRun.seedInput)}</p>
+    <h2>GABC 主方案</h2>
+    <p>规划 ${lastRun.stationCount} 个驿站，需求加权平均直线距离为 ${best.value.toFixed(2)} m，
+    较初始最优布局缩短 ${(lastRun.improvement*100).toFixed(2)}%。</p>
+    <h2>方案对比</h2>
+    <table><thead><tr><th>方案</th><th>加权平均距离</th><th>与主方案比较</th><th>评估次数</th><th>驿站坐标</th></tr></thead><tbody>${rows}</tbody></table>
+    <p>GABC、ABC 与 GA 使用相同初始布局，种群规模 ${lastRun.foodCount}，共 ${lastRun.cycles} 轮。
+    侦察蜂阈值 ${lastRun.limit}，引导系数上限 1.5。贪心增站单独统计逐站评估次数。</p>
+    <p>区域约束${lastRun.constraintsEnabled ? '已启用' : '未启用'}，每个坐标单位 ${lastRun.scale} 米。
+    结果仅反映本次运行的加权平均直线距离。</p>
+    <h2>需求点数据</h2>
+    <table><thead><tr><th>需求点</th><th>X</th><th>Y</th><th>日快递量</th></tr></thead><tbody>${data}</tbody></table>
+    <button onclick="window.print()">打印 / 另存为 PDF</button></html>`;
+  const w = window.open('','_blank');
+  if (!w) return toast('浏览器拦截了报告窗口，请允许本站打开新窗口');
+  w.document.write(html);
+  w.document.close();
+}
 function toast(s){const t=$('#toast');t.textContent=s;t.classList.add('show');clearTimeout(toast.timer);toast.timer=setTimeout(()=>t.classList.remove('show'),2600)}
 const API_BASE=(window.CAMPUSBEE_API_BASE||'http://127.0.0.1:8000').replace(/\/$/,'');
 let cloudUser=null,cloudProjects=[],authMode='login';
@@ -85,9 +411,56 @@ function setAuthMode(mode){authMode=mode;$('#accountTitle').textContent=mode==='
 function showAccountState(){const signed=Boolean(cloudUser);$('#authForm').hidden=signed;$('#cloudSection').hidden=!signed;$('#accountBtn').textContent=signed?`${cloudUser.username} · 云端项目`:'登录 / 云端项目';if(signed)$('#signedInName').textContent=cloudUser.username}
 async function restoreCloudSession(){if(!getToken())return;try{cloudUser=await cloudApi('/api/auth/me');showAccountState()}catch(err){if(err.status===401){sessionStorage.removeItem('campusbeeToken');cloudUser=null}showAccountState()}}
 async function refreshCloudProjects(){if(!cloudUser)return;const selected=$('#cloudProjectSelect').value;cloudProjects=await cloudApi('/api/projects');const menu=$('#cloudProjectSelect');menu.innerHTML='<option value="">新建云端项目…</option>';for(const project of cloudProjects){const option=document.createElement('option');option.value=project.id;option.textContent=project.name;menu.append(option)}if(cloudProjects.some(p=>p.id===selected))menu.value=selected;else menu.value='';if(menu.value)$('#cloudProjectName').value=cloudProjects.find(p=>p.id===menu.value).name;else $('#cloudProjectName').value='我的校园选址方案'}
-function projectSnapshot(){return{schemaVersion:2,demands:structuredClone(demands),areas:structuredClone(areas),constraintsEnabled:$('#useConstraints').checked,settings:{foodCount:+$('#foodCount').value,stationCount:+$('#stationCount').value,cycles:+$('#cycles').value,limit:+$('#limit').value,scale:+$('#scale').value,seed:$('#seed')?$('#seed').value:''},sources:structuredClone(sources),best:best?structuredClone(best):null,history:structuredClone(history),results:structuredClone(results),evals,lastRun:lastRun?structuredClone(lastRun):null}}
-function clearLoadedRun(){sources=[];best=null;history=[];results=[];evals=0;lastRun=null;$('#comparison').innerHTML='<div class="empty-state">当前项目还没有运行结果</div>';$('#bestDistance').textContent=$('#improvement').textContent=$('#bestPosition').textContent=$('#evaluations').textContent='—';$('#mapSummary').textContent='等待运行';$('#runStatus').textContent='项目已加载';drawChart();drawMap()}
-function restoreProject(data){if(!data||!Array.isArray(data.demands)||!data.areas||!Array.isArray(data.areas.allowed)||!Array.isArray(data.areas.forbidden))throw new Error('云端项目数据格式不正确');demands=structuredClone(data.demands);areas=structuredClone(data.areas);$('#useConstraints').checked=data.constraintsEnabled!==false;const config=data.settings||{};for(const id of ['foodCount','stationCount','cycles','limit','scale'])if(Number.isFinite(+config[id]))$('#'+id).value=+config[id];if(!Number.isFinite(+config.stationCount)){const savedCount=Number.isFinite(+(data.lastRun||{}).stationCount)?+(data.lastRun||{}).stationCount:Array.isArray(data.best?.p)?data.best.p.length/2:NaN;if(Number.isFinite(savedCount)&&savedCount>=1&&savedCount<=8)$('#stationCount').value=savedCount}syncConfig();if($('#seed'))$('#seed').value=String(config.seed||'');sources=Array.isArray(data.sources)?structuredClone(data.sources):[];best=data.best?structuredClone(data.best):null;history=Array.isArray(data.history)?structuredClone(data.history):[];results=Array.isArray(data.results)?structuredClone(data.results):[];evals=Number.isFinite(+data.evals)?+data.evals:0;lastRun=data.lastRun?structuredClone(data.lastRun):null;syncAreasUI();renderTable();if(best&&results.length&&lastRun)renderResults(lastRun.initialBest??best.value);else clearLoadedRun();drawMap();drawChart()}
+function projectSnapshot() {
+  return {
+    schemaVersion: 3, demands, areas, constraintsEnabled: $('#useConstraints').checked,
+    settings: settings(), sources, lastRun
+  };
+}
+
+function restoreProject(data) {
+  if (!Array.isArray(data?.demands) || !Array.isArray(data.areas?.allowed)
+      || !Array.isArray(data.areas?.forbidden)) throw new Error('云端项目数据格式不正确');
+  clearRun(data.lastRun ? '已载入项目设置，请重新运行四种方案' : '已载入项目，可开始计算');
+  resetDrawing();
+  demands = structuredClone(data.demands);
+  areas = structuredClone(data.areas);
+  $('#useConstraints').checked = data.constraintsEnabled !== false;
+  const config = data.settings || {};
+  for (const id of ['foodCount','stationCount','cycles','limit','scale']) {
+    if (Number.isFinite(+config[id])) $('#'+id).value = +config[id];
+  }
+  if (!Number.isFinite(+config.stationCount)) {
+    $('#stationCount').value = data.lastRun?.stationCount || data.best?.p?.length/2 || 3;
+  }
+  $('#seed').value = String(config.seed ?? '');
+  syncConfig();
+  syncAreasUI();
+  renderTable();
+  drawChart();
+  const run = data.lastRun;
+  // 旧版项目缺少 GABC 和 GA，保留输入，等待用户重新计算。
+  if (data.schemaVersion === 3 && run?.primary === 'gabc'
+      && validResults(run.results,settings()) && Number.isFinite(run.improvement)) {
+    const current = settings();
+    if (['stationCount','foodCount','cycles','limit','scale'].some(id => run[id] !== current[id])) return;
+    const points = Array.isArray(data.sources) ? data.sources.filter(s =>
+      Array.isArray(s?.p) && s.p.length === 2*current.stationCount && s.p.every(Number.isFinite)) : [];
+    renderResults(run,points);
+  }
+}
+
+function resetDrawing() {
+  adding = drawingArea = false;
+  areaPoints = [];
+  areaPointer = null;
+  $('#finishAreaBtn').disabled = true;
+  $('#cancelAreaBtn').hidden = true;
+  $('#placeModeBtn').classList.remove('button-primary');
+  $('#placeModeBtn').textContent = '＋ 地图选址';
+  $('#mapTip').textContent = '选择地点类型后点击“地图选址”，再点地图放置。绘制禁建区时逐点点击边界。';
+}
+
 async function handleAuthSubmit(e){e.preventDefault();const username=$('#authUsername').value.trim(),password=$('#authPassword').value;try{const result=await cloudApi(authMode==='login'?'/api/auth/login':'/api/auth/register',{method:'POST',body:JSON.stringify({username,password})});sessionStorage.setItem('campusbeeToken',result.token);cloudUser=result.user;$('#cloudProjectSelect').innerHTML='<option value="">新建云端项目…</option>';$('#cloudProjectName').value='我的校园选址方案';showAccountState();await refreshCloudProjects();toast(authMode==='login'?'登录成功':'账户创建成功');$('#authPassword').value=''}catch(err){toast(err.message)}}
 async function saveCloudProject(){if(!cloudUser){$('#accountDialog').hidden=false;return toast('请先登录账户')}const name=$('#cloudProjectName').value.trim();if(!name)return toast('请填写项目名称');const selected=$('#cloudProjectSelect').value;const payload={name,data:projectSnapshot()};try{const saved=await cloudApi(selected?`/api/projects/${selected}`:'/api/projects',{method:selected?'PUT':'POST',body:JSON.stringify(payload)});await refreshCloudProjects();$('#cloudProjectSelect').value=saved.id;$('#cloudProjectName').value=saved.name;toast('项目已保存到云端')}catch(err){toast(err.message)}}
 async function loadCloudProject(){const id=$('#cloudProjectSelect').value;if(!id)return toast('请先选择一个云端项目');try{const project=await cloudApi(`/api/projects/${id}`);restoreProject(project.data);$('#cloudProjectName').value=project.name;toast(`已打开项目：${project.name}`)}catch(err){toast(err.message)}}
@@ -96,13 +469,25 @@ async function logoutCloud(){try{await cloudApi('/api/auth/logout',{method:'POST
 function addDemand(x=0,y=0,name=null,parcels=50){demands.push({name:name||`新需求点${demands.length+1}`,x:+x.toFixed(2),y:+y.toFixed(2),parcels:+parcels});invalidateResults();renderTable()}
 $('#demandBody').addEventListener('input',e=>{const tr=e.target.closest('tr');if(!tr)return;const d=demands[+tr.dataset.i],k=e.target.dataset.k;if(!d||!k)return;d[k]=k==='name'?e.target.value:+e.target.value;$('#demandCount').textContent=`${demands.length} 个需求点 · ${demands.reduce((a,v)=>a+(+v.parcels||0),0).toLocaleString()} 件/日`;invalidateResults();drawMap()});
 $('#demandBody').addEventListener('click',e=>{const b=e.target.closest('[data-remove]');if(b){demands.splice(+b.dataset.remove,1);invalidateResults();renderTable()}});
-$('#addDemandBtn').addEventListener('click',()=>addDemand());$('#restoreDemand').addEventListener('click',()=>{demands=structuredClone(DEFAULT_DEMAND);invalidateResults();renderTable();toast('已恢复演示需求数据')});$('#resetBtn').addEventListener('click',()=>{demands=structuredClone(DEFAULT_DEMAND);areas=structuredClone(DEFAULT_AREAS);$('#useConstraints').checked=true;$('#foodCount').value=24;$('#stationCount').value=3;$('#cycles').value=120;$('#limit').value=18;$('#scale').value=50;if($('#seed'))$('#seed').value='';syncConfig();sources=[];best=null;history=[];results=[];lastRun=null;adding=false;drawingArea=false;areaPoints=[];$('#comparison').innerHTML='<div class="empty-state">运行算法后展示各方案结果</div>';$('#runStatus').textContent='等待开始';$('#bestDistance').textContent=$('#improvement').textContent=$('#bestPosition').textContent=$('#evaluations').textContent='—';$('#mapSummary').textContent='等待算法运行';$('#finishAreaBtn').disabled=true;$('#cancelAreaBtn').hidden=true;$('#placeModeBtn').classList.remove('button-primary');$('#placeModeBtn').textContent='＋ 地图选址';syncAreasUI();renderTable();drawChart();toast('已恢复默认设置')});
+$('#addDemandBtn').addEventListener('click',()=>addDemand());$('#restoreDemand').addEventListener('click',()=>{demands=structuredClone(DEFAULT_DEMAND);invalidateResults();renderTable();toast('已恢复演示需求数据')});$('#resetBtn').addEventListener('click',()=>{demands=structuredClone(DEFAULT_DEMAND);areas=structuredClone(DEFAULT_AREAS);$('#useConstraints').checked=true;$('#foodCount').value=24;$('#stationCount').value=3;$('#cycles').value=120;$('#limit').value=18;$('#scale').value=50;if($('#seed'))$('#seed').value='';syncConfig();
+  resetDrawing();
+  clearRun('运行后展示 GABC 和三种对照的结果');
+  syncAreasUI();
+  renderTable();
+  toast('已恢复默认设置');
+});
 $('#csvInput').addEventListener('change',async e=>{const f=e.target.files[0];if(!f)return;try{demands=parseCSV(await f.text());invalidateResults();renderTable();toast(`已导入 ${demands.length} 个需求点`)}catch(err){toast(err.message)}e.target.value=''});
 $('#downloadTemplate').addEventListener('click',()=>download('campusbee-demand-template.csv','\uFEFFname,x,y,parcels\r\n北区宿舍,-6.8,6.1,128\r\n东区宿舍,6.7,4.2,112','text/csv;charset=utf-8'));
 $('#applyConstraints').addEventListener('click',()=>{try{areas=parseAreas();invalidateResults();syncAreasUI();toast('区域约束已应用')}catch(e){toast(e.message)}});
 $('#useConstraints').addEventListener('change',()=>{invalidateResults();drawMap()});
-['foodCount','stationCount','cycles','limit','scale'].forEach(id=>$('#'+id).addEventListener('input',()=>{syncConfig();invalidateResults();if(id==='scale')drawMap()}));
-$('#runBtn').addEventListener('click',()=>{try{areas=parseAreas();syncConfig();runABC()}catch(e){toast(e.message);$('#runStatus').textContent='检查设置后重试'}});
+['foodCount','stationCount','cycles','limit','scale','seed'].forEach(id=>$('#'+id).addEventListener('input',()=>{syncConfig();invalidateResults();if(id==='scale')drawMap()}));
+$('#runBtn').addEventListener('click', () => {
+  runComparison().catch(err => {
+    toast(err.message);
+    $('#runStatus').textContent = '检查设置后重试';
+  });
+});
+$('#btnStop').addEventListener('click', () => clearRun('已停止计算，可重新运行'));
 $('#placeModeBtn').addEventListener('click',()=>{adding=!adding;drawingArea=false;areaPoints=[];$('#finishAreaBtn').disabled=true;$('#cancelAreaBtn').hidden=true;$('#placeModeBtn').textContent=adding?'✓ 点击地图放置':'＋ 地图选址';$('#placeModeBtn').classList.toggle('button-primary',adding);$('#mapTip').textContent=adding?'点击地图放置所选地点；名称和日件量可在下方表格修改':'选择地点类型后点击“地图选址”，再点地图放置；绘制禁建区时逐点点击边界。';drawMap()});
 $('#drawForbiddenBtn').addEventListener('click',()=>{drawingArea=true;adding=false;areaPoints=[];areaPointer=null;$('#placeModeBtn').classList.remove('button-primary');$('#placeModeBtn').textContent='＋ 地图选址';$('#finishAreaBtn').disabled=true;$('#cancelAreaBtn').hidden=false;$('#mapTip').textContent='绘制模式：逐点点击地图边界，至少 3 个点后点击“完成绘制”。';drawMap()});
 $('#finishAreaBtn').addEventListener('click',()=>{if(areaPoints.length<3)return toast('禁建区至少需要 3 个边界点');areas.forbidden.push({name:`自定义禁建区 ${areas.forbidden.length+1}`,polygon:areaPoints.map(p=>[...p])});drawingArea=false;areaPoints=[];areaPointer=null;$('#finishAreaBtn').disabled=true;$('#cancelAreaBtn').hidden=true;invalidateResults();syncAreasUI();$('#mapTip').textContent='选择地点类型后点击“地图选址”，再点地图放置；绘制禁建区时逐点点击边界。';toast('禁建区已添加，可在左侧列表修改名称或删除')});
@@ -120,9 +505,16 @@ $('#cloudProjectSelect').addEventListener('change',()=>{const p=cloudProjects.fi
 $('#loadCloudProject').addEventListener('click',loadCloudProject);
 $('#deleteCloudProject').addEventListener('click',deleteCloudProject);
 $('#logoutBtn').addEventListener('click',logoutCloud);
-canvas.addEventListener('click',e=>{const r=canvas.getBoundingClientRect(),x=Math.max(-10,Math.min(10,(e.clientX-r.left)/r.width*20-10)),y=Math.max(-10,Math.min(10,10-(e.clientY-r.top)/r.height*20));if(drawingArea){areaPoints.push([+x.toFixed(2),+y.toFixed(2)]);$('#finishAreaBtn').disabled=areaPoints.length<3;drawMap();return}if(adding){const count=+$('#placeParcels').value;if(!Number.isFinite(count)||count<=0)return toast('日快递量必须大于 0');addDemand(x,y,$('#placeType').value,count)}});
-canvas.addEventListener('mousemove',e=>{const r=canvas.getBoundingClientRect(),x=Math.max(-10,Math.min(10,(e.clientX-r.left)/r.width*20-10)),y=Math.max(-10,Math.min(10,10-(e.clientY-r.top)/r.height*20));$('#mapCoords').textContent=`坐标：(${x.toFixed(2)}, ${y.toFixed(2)})${drawingArea?` · 已选 ${areaPoints.length} 点`:adding?' · 点击放置地点':''}`;if(drawingArea){areaPointer=[x,y];drawMap()}});
-$('#clearBeeBtn').addEventListener('click',()=>{sources=[];best=null;drawMap();toast('已清除地图上的候选点')});$('#reportBtn').addEventListener('click',exportReport);$('#exportCsv').addEventListener('click',exportCSV);$('#exportJson').addEventListener('click',exportJSON);
+// 点击位置与画布绘制使用相同的坐标轴留白。
+function mapPosition(event) {
+  const r = canvas.getBoundingClientRect();
+  const x = (event.clientX-r.left-40)/(r.width-58)*20-10;
+  const y = 10-(event.clientY-r.top-20)/(r.height-52)*20;
+  return [x,y].map(v => Math.max(-10,Math.min(10,v)));
+}
+canvas.addEventListener('click',e=>{const [x,y]=mapPosition(e);if(drawingArea){areaPoints.push([+x.toFixed(2),+y.toFixed(2)]);$('#finishAreaBtn').disabled=areaPoints.length<3;drawMap();return}if(adding){const count=+$('#placeParcels').value;if(!Number.isFinite(count)||count<=0)return toast('日快递量必须大于 0');addDemand(x,y,$('#placeType').value,count)}});
+canvas.addEventListener('mousemove',e=>{const [x,y]=mapPosition(e);$('#mapCoords').textContent=`坐标：(${x.toFixed(2)}, ${y.toFixed(2)})${drawingArea?` · 已选 ${areaPoints.length} 点`:adding?' · 点击放置地点':''}`;if(drawingArea){areaPointer=[x,y];drawMap()}});
+$('#clearBeeBtn').addEventListener('click',()=>{sources=[];drawMap();toast('已清除地图上的蜜源点')});$('#reportBtn').addEventListener('click',exportReport);$('#exportCsv').addEventListener('click',exportCSV);$('#exportJson').addEventListener('click',exportJSON);
 window.addEventListener('resize',()=>{drawMap();drawChart()});
 function init(){syncConfig();syncAreasUI();renderTable();drawChart();setAuthMode('login');showAccountState();restoreCloudSession()}
 init();

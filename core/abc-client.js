@@ -1,7 +1,4 @@
-/**
- * 主线程侧的 Worker 封装。把原来的同步 runABC() 换成 await runABCInWorker(...) 即可。
- * 返回 Promise<result>，result 结构与 abc.js 的 run() 一致，可直接喂给 drawMap / drawChart。
- */
+/* 每次计算独占一个 Worker。终止 Worker 后立即结束对应的 Promise。 */
 (function (root, factory) {
   var api = factory();
   if (typeof module === 'object' && module.exports) module.exports = api;
@@ -11,60 +8,45 @@
 
   var seq = 0;
 
-  /**
-   * @param {object} config   同 abc.js 的 run(config)
-   * @param {object} [options]
-   * @param {string} [options.workerUrl='core/abc-worker.js']
-   * @param {(info:{cycle:number,best:number,history:number[]})=>void} [options.onProgress]
-   * @returns {{promise: Promise<object>, cancel: () => void}}
-   */
-  function start(config, options) {
-    options = options || {};
-    var worker = new Worker(options.workerUrl || 'core/abc-worker.js');
-    var id = ++seq;
-    var settled = false;
-    var cancelled = false;
-
-    var promise = new Promise(function (resolve, reject) {
-      worker.onmessage = function (event) {
-        var msg = event.data || {};
-        if (msg.id !== id) return;
-        if (msg.type === 'progress') {
-          if (typeof options.onProgress === 'function') {
-            options.onProgress({ cycle: msg.cycle, best: msg.best, history: msg.history });
-          }
-          return;
-        }
-        if (msg.type === 'done') {
-          settled = true;
-          worker.terminate();
-          resolve(msg.result);
-          return;
-        }
-        if (msg.type === 'error') {
-          settled = true;
-          worker.terminate();
-          reject(new Error(msg.message || 'ABC 运行失败'));
-        }
-      };
-      worker.onerror = function (e) {
+  function start(config, options = {}) {
+    const id = ++seq;
+    let worker, timer, finish;
+    const promise = new Promise((resolve, reject) => {
+      let settled = false;
+      finish = (error, result) => {
         if (settled) return;
         settled = true;
-        worker.terminate();
-        reject(new Error((e && e.message) || 'Worker 启动失败，请检查 abc-worker.js 路径'));
+        clearTimeout(timer);
+        if (worker) worker.terminate();
+        if (error) reject(error);
+        else resolve(result);
       };
-      worker.postMessage({ type: 'run', id: id, config: config });
-    });
-
-    return {
-      promise: promise,
-      cancel: function () {
-        if (settled || cancelled) return;
-        cancelled = true;
-        worker.postMessage({ type: 'cancel', id: id });
+      // 双击打开的本地网页可能禁止加载 Worker，此时直接使用同一内核。
+      if (typeof Worker === 'undefined' || location.protocol === 'file:') {
+        timer = setTimeout(() => {
+          try {
+            const compute = config.compare ? CampusBeeABC.compare : CampusBeeABC.run;
+            finish(null, compute(config, { onCycle: options.onProgress }));
+          } catch (error) { finish(error); }
+        }, 30);
+        return;
       }
+      worker = new Worker(options.workerUrl || 'core/abc-worker.js?v=gabc-1');
+      worker.onmessage = event => {
+        const msg = event.data;
+        if (settled || msg.id !== id) return;
+        if (msg.type === 'progress' && options.onProgress) options.onProgress(msg);
+        if (msg.type === 'done') finish(null, msg.result);
+        if (msg.type === 'error') finish(new Error(msg.message || '计算出错'));
+      };
+      worker.onerror = event => finish(new Error(event.message || '无法加载计算模块，请刷新页面'));
+      worker.postMessage({ type: 'run', id, config });
+    });
+    return {
+      promise,
+      cancel() { finish(new DOMException('已停止计算', 'AbortError')); }
     };
   }
 
-  return { start: start };
+  return { start };
 });
