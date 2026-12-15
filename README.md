@@ -1,6 +1,41 @@
 # CampusBee · 校园快递驿站选址优化系统
 
-CampusBee 是校园驿站选址与人工蜂群算法可视化软件。算法和地图交互运行在浏览器中；启动 Python API 后，用户可注册账户，并将需求点、区域限制、算法参数和运行结果保存到云端项目，在另一台设备登录后继续使用。
+CampusBee 面向校园快递驿站选址。网页支持交互规划，Python 脚本支持课堂演示。另行启动账户 API 后，可保存和同步网页项目。
+
+## Python 课堂演示
+
+网页继续使用 JavaScript。独立的 [demo.py](demo.py) 用 Python 计算 GABC、ABC、GA 和贪心增站，可直接在 VS Code 或 PyCharm 运行。演示无需登录或启动 API，推荐 Python 3.10 及以上版本。
+
+在仓库根目录打开终端，首次使用绘图时安装 Matplotlib。
+
+```shell
+python -m pip install -r requirements-demo.txt
+python demo.py
+```
+
+默认使用 8 个需求点、3 个驿站、种群规模 24、120 轮、侦察阈值 18、每坐标单位 50 米和种子 `2026`。终端每 10 轮显示历史最短距离、累计评估次数和侦察蜂重启次数，随后列出四种距离和全部驿站坐标。图中虚线标出 GABC 首次距离本次最终值不超过 0.10 米的轮次，这是一项运行结束后的观察指标。
+
+| 演示内容 | 在项目根目录执行 |
+| --- | --- |
+| 仅用标准库输出数据 | `python demo.py --no-plot` |
+| 每轮输出，改成四个站 | `python demo.py --stations 4 --every 1` |
+| 保存图片且不弹窗 | `python demo.py --no-show` |
+| 使用自定义需求 CSV | `python demo.py --input data/demand-points.csv` |
+| 复算网页导出的 JSON | `python demo.py --input campusbee-result.json` |
+| 查看完整参数 | `python demo.py --help` |
+
+如要演示网页与 Python 使用同一组输入，先在工作台运行一次并导出 JSON，再将文件放在项目根目录，执行上表的复算命令。程序读取需求点、区域、参数和原始种子 `seedInput`，每次从头搜索。命令行选项可以覆盖输入参数。
+
+生成的 `demo_output/` 目录内有 `stations.csv`（每个站点一行）、`convergence.csv`（含第 0 轮）、`result.json`（输入与完整结果）和 `campusbee.png`（安装 Matplotlib 后生成）。同一目录再次运行将覆盖同名输出。使用 `--out run2` 可以保留另一份结果。
+
+### 讲解代码的顺序
+
+1. 在 [demo.py](demo.py) 顶部找到 `DEFAULTS`，说明站点数量、蜜源数量和种子的意义。
+2. 在 [core/campus.py](core/campus.py) 的 `Campus.objective` 查看需求量加权平均距离的计算。默认边界和禁建区在 [data/areas.json](data/areas.json)。
+3. 在 [core/optimizer.py](core/optimizer.py) 的 `BeeColony.neighbour` 查看 `guide` 引导项，在 `BeeColony.step` 查看三类蜂的更新逻辑。`compare` 依次运行四种方法。
+4. 在 [core/charts.py](core/charts.py) 查看选址地图、距离比较和收敛图如何读取真实计算结果。
+
+默认算例的一次复现实例为 GABC 158.49 米、ABC 161.29 米、GA 158.98 米、贪心增站 185.50 米。这些结果只对应上述输入和种子。
 
 ## 主要功能
 

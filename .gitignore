@@ -5,3 +5,4 @@ backend/data/*.sqlite3-shm
 backend/data/*.sqlite3-wal
 .venv/
 .env
+demo_output/
