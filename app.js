@@ -26,13 +26,120 @@ function parseAreas(){let parsed;try{parsed=JSON.parse($('#constraintJson').valu
 function renderForbiddenList(){$('#forbiddenList').innerHTML=areas.forbidden.map((z,i)=>`<div class="area-row" data-area="${i}"><span class="area-swatch"></span><input data-area-name="${i}" aria-label="禁建区名称" value="${esc(z.name||`禁建区 ${i+1}`)}"><small>${z.polygon.length} 个顶点</small><button class="remove-row" data-area-remove="${i}" aria-label="删除禁建区">×</button></div>`).join('')||'<div class="area-empty">还没有自定义禁建区</div>'}
 function syncAreasUI(){areas.forbidden.forEach((z,i)=>{if(!z.name)z.name=`禁建区 ${i+1}`});$('#constraintJson').value=JSON.stringify(areas,null,2);renderForbiddenList();drawMap()}
 function stationPoints(solution){return Array.from({length:solution.length/2},(_,i)=>[solution[i*2],solution[i*2+1]])}
-function renderTable(){const body=$('#demandBody');body.innerHTML=demands.map((d,i)=>`<tr data-i="${i}"><td><input data-k="name" aria-label="需求点名称" value="${esc(d.name)}"></td><td><input data-k="x" type="number" min="-10" max="10" step="0.1" value="${d.x}"></td><td><input data-k="y" type="number" min="-10" max="10" step="0.1" value="${d.y}"></td><td><input data-k="parcels" type="number" min="1" step="1" value="${d.parcels}"></td><td><button class="remove-row" data-remove="${i}" title="删除需求点">×</button></td></tr>`).join('');$('#demandCount').textContent=`${demands.length} 个需求点 · ${demands.reduce((a,d)=>a+d.parcels,0).toLocaleString()} 件/日`;drawMap()}
+function renderTable(){const body=$('#demandBody');body.innerHTML=demands.map((d,i)=>`<tr data-i="${i}"><td><input data-k="name" aria-label="需求点名称" value="${esc(d.name)}"></td><td><input data-k="x" type="number" min="-10" max="10" step="0.1" value="${d.x}"></td><td><input data-k="y" type="number" min="-10" max="10" step="0.1" value="${d.y}"></td><td><input data-k="parcels" type="number" min="1" step="1" value="${d.parcels}"></td><td><button class="remove-row" data-remove="${i}" title="删除需求点">×</button></td></tr>`).join('');$('#demandCount').textContent=`${demands.length} 个需求点 · ${demands.reduce((a,d)=>a+d.parcels,0).toLocaleString()} 件/日`;refreshPolicy();drawMap()}
 function syncConfig(){scale=+$('#scale').value;$('#foodCountOut').value=$('#foodCount').value;$('#stationCountOut').value=$('#stationCount').value;$('#cyclesOut').value=$('#cycles').value;$('#limitOut').value=$('#limit').value;$('#scaleOut').value=scale+' m'}
+
+let planningEnabled=true;
+const weightKeys=['average','farthest','balance','cost'];
+const defaultPolicy={weights:{average:50,farthest:20,balance:10,cost:20},capacity:300,unitCost:20};
+
+function readPolicy() {
+  if (!planningEnabled) return null;
+  const weights=Object.fromEntries(weightKeys.map(key=>[key,+$('#'+key).value]));
+  const plan={weights,capacity:$('#capacity').valueAsNumber,unitCost:$('#unitCost').valueAsNumber};
+  CampusBeeABC.planningPolicy(plan);
+  return plan;
+}
+
+function refreshPolicy() {
+  $('#planningMode').setAttribute('aria-pressed',String(planningEnabled));
+  $('#courseMode').setAttribute('aria-pressed',String(!planningEnabled));
+  $('#policyOptions').hidden=!planningEnabled;
+  $('#policyHint').textContent=planningEnabled
+    ? '滑块设置相对权重，右侧显示折算后的占比。'
+    : '只优化到最近站的加权平均距离，沿用课程实验的计分方式，不限制容量。';
+  $('#rankingRule').textContent=planningEnabled?'综合评分越低越好':'加权平均距离越短越好';
+  $('#curveMetric').textContent=planningEnabled?'每轮历史最低综合评分':'每轮历史最短加权平均距离（m）';
+  $('#convergence').setAttribute('aria-label','横轴为迭代轮次，纵轴为'+$('#curveMetric').textContent);
+  $('#cyclePicker').setAttribute('aria-label',planningEnabled?'查看各轮最低综合评分':'查看各轮最短加权平均距离');
+  if (!planningEnabled) return;
+  const sum=weightKeys.reduce((v,key)=>v+Number($('#'+key).value),0);
+  for(const key of weightKeys) $('#'+key+'Out').value=sum ? Number((+$('#'+key).value*100/sum).toFixed(1))+'%' : '—';
+  const hint=$('#capacityHint');
+  try {
+    const {capacity}=readPolicy();
+    if (capacity && demands.some(d=>!Number.isSafeInteger(d.parcels) || d.parcels<1))
+      throw new Error('设置容量后，请在需求表中填写正整数件量。');
+    const demand=demands.reduce((s,d)=>s+d.parcels,0);
+    const k=+$('#stationCount').value;
+    const minimum=capacity?Math.ceil(demand/capacity):1;
+    hint.classList.toggle('warn',k<minimum);
+    hint.textContent=`日需求 ${demand.toLocaleString()} 件 · `+(capacity
+      ? `${k} 站可处理 ${(k*capacity).toLocaleString()} 件 · 至少需要 ${minimum} 站`+
+        (minimum>8?'，请提高容量':k<minimum?'，请调整站数或使用推荐':'')
+      : '不限容量，按最近站分配');
+  } catch(err) {
+    hint.textContent=err.message;
+    hint.classList.add('warn');
+  }
+}
+
+function setPolicy(plan) {
+  planningEnabled=!!plan;
+  const opts=plan||defaultPolicy;
+  for (const key of weightKeys) $('#'+key).value=opts.weights[key];
+  $('#capacity').value=opts.capacity;
+  $('#unitCost').value=opts.unitCost;
+  refreshPolicy();
+}
+
+for (const id of [...weightKeys,'capacity','unitCost']) {
+  $('#'+id).addEventListener('input',invalidateResults);
+}
+for (const mode of ['planning','course']) {
+  $('#'+mode+'Mode').addEventListener('click',()=>{
+    if (planningEnabled===(mode==='planning')) return;
+    planningEnabled=!planningEnabled;
+    refreshPolicy();
+    invalidateResults();
+    drawChart();
+  });
+}
+
+function recommendationHtml(run) {
+  const rec=run.recommendation;
+  if (!rec) return '';
+  const rows=rec.options.map(item=>{
+    if (!item.feasible) return `<tr class="short"><td>${item.k} 站</td><td colspan="6">容量不足，缺 ${item.shortage} 件/日</td></tr>`;
+    const active=item.k===rec.selected;
+    return `<tr class="${active?'selected':''}"><td>${item.k} 站${active?' · 推荐':''}</td>
+      <td>${item.average.toFixed(2)}</td><td>${item.farthest.toFixed(2)}</td><td>${(100*item.imbalance).toFixed(1)}%</td>
+      <td>${item.cost.toFixed(2)}</td><td>${item.saved==null?'—':item.saved.toFixed(2)}</td><td>${item.score.toFixed(3)}</td></tr>`;
+  }).join('');
+  const winner=rec.options[rec.selected-1];
+  return `<h3>建议建 ${rec.selected} 站 · GABC 综合评分 ${winner.score.toFixed(3)}</h3>
+    <p>已按推荐站数运行四种方案。平均距离 ${winner.average.toFixed(2)} 米，预计建设费 ${winner.cost.toFixed(2)} 万元。增站收益指比少建一站节省的平均距离。</p>
+    <div class="plan-scroll"><table><thead><tr><th>站数</th><th>平均距离 (m)</th><th>最远距离 (m)</th><th>负载不均度</th><th>建设费 (万元)</th><th>增站收益 (m)</th><th>综合分 ↓</th></tr></thead>
+    <tbody>${rows}</tbody></table></div>`;
+}
+
+function renderLoads(row) {
+  const plan=lastRun.planning, {loads,routes}=row.metrics;
+  const total=loads.reduce((a,b)=>a+b,0), cap=plan?.capacity;
+  const m=METHODS[row.algorithm];
+  const bars=loads.map((load,i)=>{
+    const ratio=load/(cap||total);
+    return `<div class="${cap&&ratio===1?'full-load':''}"><b>${m.prefix}${i+1}</b>
+      <span>${load}${cap?' / '+cap:''} 件 · ${(100*ratio).toFixed(1)}%</span>
+      <progress value="${ratio}" max="1" aria-label="${m.prefix}${i+1} 负载"></progress></div>`;
+  }).join('');
+  const links=routes.slice().sort((a,b)=>a.demand-b.demand).map(link=>
+    `<tr><td>${esc(demands[link.demand].name)}</td><td>${m.prefix}${link.station+1}</td>
+      <td>${link.parcels}</td><td>${link.distance.toFixed(2)} m</td></tr>`).join('');
+  $('#loadPanel').hidden=false;
+  $('#loadPanel').innerHTML=`<div class="load-title"><h3>${m.name} · 站点负载</h3>
+    <span>合计 ${total.toLocaleString()} 件/日 · ${cap?'按单站容量显示利用率':'按总件量显示占比'}</span></div>
+    <div class="loads">${bars}</div>
+    <details><summary>查看各地点的分配件量和距离</summary><div class="plan-scroll">
+    <table><thead><tr><th>需求点</th><th>驿站</th><th>件/日</th><th>直线距离</th></tr></thead><tbody>${links}</tbody></table></div></details>`;
+}
 
 function clearRun(message) {
   if (runningJob) runningJob.cancel();
   runningJob = null;
   lastRun = best = null;
+  $('#loadPanel').hidden=$('#recommendation').hidden=true;
+  $('#recommendBtn').disabled=false;
   sources = [];
   results = [];
   curves = {};
@@ -49,6 +156,7 @@ function clearRun(message) {
 }
 
 function invalidateResults() {
+  refreshPolicy();
   if (lastRun || runningJob) clearRun('设置已更改，请重新运行四种方案');
 }
 
@@ -56,7 +164,7 @@ function settings() {
   return {
     stationCount: +$('#stationCount').value, foodCount: +$('#foodCount').value,
     cycles: +$('#cycles').value, limit: +$('#limit').value, scale,
-    seed: $('#seed').value.trim()
+    seed: $('#seed').value.trim(), planning:readPolicy()
   };
 }
 
@@ -71,7 +179,7 @@ function validResults(rows, config) {
   });
 }
 
-async function runComparison() {
+async function runComparison(recommend=false) {
   if (runningJob) return;
   const currentAreas = parseAreas();
   if (demands.length < 2) throw new Error('至少需要两个需求点');
@@ -81,36 +189,46 @@ async function runComparison() {
   }
   syncConfig();
   areas = currentAreas;
-  clearRun('正在计算四种布局…');
-  syncAreasUI();
   const config = settings();
+  clearRun(recommend?'正在比较 1 至 8 站…':'正在计算四种布局…');
+  syncAreasUI();
   const constraintsEnabled = $('#useConstraints').checked;
   const job = CampusBeeABCClient.start({
-    ...config, compare: true, demands: structuredClone(demands),
+    ...config, recommend, compare: true, demands: structuredClone(demands),
     areas: constraintsEnabled ? structuredClone(areas) : {}
   }, {
     onProgress(info) {
       if (runningJob !== job) return;
+      if (info.scanning) {
+        $('#runStatus').textContent=`正在比较 ${info.scanning} 站 · 第 ${info.cycle} 轮`;
+        return;
+      }
       curves[info.algorithm] = [info.initialBest, ...info.history];
-      $('#runStatus').textContent = `${METHODS[info.algorithm].name} · 第 ${info.cycle} / ${config.cycles} 轮 · ${info.best.toFixed(2)} m`;
+      $('#runStatus').textContent = `${METHODS[info.algorithm].name} · 第 ${info.cycle} / ${config.cycles} 轮 · ${info.best.toFixed(2)} ${config.planning?"分":"m"}`;
       drawChart();
     }
   });
   runningJob = job;
-  $('#runBtn').disabled = true;
+  $('#recommendBtn').disabled = $('#runBtn').disabled = true;
   $('#btnStop').hidden = location.protocol === 'file:' || typeof Worker === 'undefined';
   try {
-    const { methods, seedInput } = await job.promise;
+    const { methods, seedInput, recommendation } = await job.promise;
     if (runningJob !== job) return;
+    if (recommendation) {
+      config.stationCount=recommendation.selected;
+      $('#stationCount').value=config.stationCount;
+      syncConfig();
+      refreshPolicy();
+    }
     const rows = methods.map(r => ({
       algorithm: r.algorithm, name: METHODS[r.algorithm].name,
-      p: r.stations.flat(), value: r.bestDistance, evals: r.evals,
+      p: r.stations.flat(), value: r.bestScore, metrics:r.metrics, evals: r.evals,
       history: r.history.length ? [r.initialBest, ...r.history] : []
     }));
     if (!validResults(rows, config)) throw new Error('方案不完整或驿站数量不符，请重新运行。');
     const main = methods[0];
     const run = {
-      ...config, seed: main.seed, seedInput, primary: 'gabc', constraintsEnabled,
+      ...config, recommendation, seed: main.seed, seedInput, primary: 'gabc', constraintsEnabled,
       areas: structuredClone(areas), demands: structuredClone(demands), results: rows,
       stations: main.stations, initialBest: main.initialBest, improvement: main.improvement,
       evals: main.evals, history: rows[0].history.map((value, cycle) => ({cycle, value})),
@@ -120,13 +238,13 @@ async function runComparison() {
     renderResults(run, main.sources);
   } catch (err) {
     if (runningJob !== job) return;
-    clearRun('计算未完成，请检查设置后重试');
+    clearRun(err.message || '计算未完成，请检查设置后重试');
     toast(err.message || '选址计算失败');
   } finally {
     if (runningJob === job) {
       runningJob = null;
       $('#btnStop').hidden = true;
-      $('#runBtn').disabled = false;
+      $('#recommendBtn').disabled = $('#runBtn').disabled = false;
     }
   }
 }
@@ -140,6 +258,7 @@ function distanceDelta(r) {
   const diff = Math.round(r.value*100) - Math.round(best.value*100);
   if (r === best) return '主方案';
   if (!diff) return '与 GABC 持平';
+  if (lastRun.planning) return `比 GABC ${diff>0?'高':'低'} ${(Math.abs(diff)/100).toFixed(2)} 分`;
   return `比 GABC ${diff > 0 ? '长' : '短'} ${(Math.abs(diff)/100).toFixed(2)} m`;
 }
 
@@ -147,24 +266,27 @@ function renderResults(run, points) {
   lastRun = run;
   results = run.results;
   best = results[0];
+  $('#recommendation').hidden=!run.recommendation;
+  $('#recommendation').innerHTML=recommendationHtml(run);
   sources = points || [];
   curves = Object.fromEntries(results.filter(r => r.history.length).map(r => [r.algorithm, r.history]));
   const shortest = Math.min(...results.map(r => Math.round(r.value*100)));
   const winners = results.filter(r => Math.round(r.value*100) === shortest);
   $('#comparison').innerHTML = results.map(r => {
     const key = r.algorithm, m = METHODS[key];
-    const badge = winners.includes(r) ? `<span class="winner">${winners.length > 1 ? '并列最短' : '本次最短'}</span>` : '';
+    const badge = winners.includes(r) ? `<span class="winner">${(winners.length>1?'并列':'本次')+(run.planning?'最低分':'最短')}</span>` : '';
     return `<article class="compare-card ${r === best ? 'featured' : ''}" style="--accent:${m.color}">
       <div class="compare-name"><i class="method-mark ${key}"></i>${m.name}${badge}</div>
-      <div class="compare-value">${r.value.toFixed(2)} <small>m</small></div>
+      <div class="compare-value">${r.value.toFixed(2)} <small>${run.planning?'分':'m'}</small></div>
+      <div class="compare-metrics">平均 ${r.metrics.average.toFixed(2)} m<br>最远 ${r.metrics.farthest.toFixed(2)} m<br>负载不均度 ${(100*r.metrics.imbalance).toFixed(1)}%${run.planning?'<br>建设费 '+r.metrics.cost.toFixed(2)+' 万元':''}</div>
       <div class="compare-delta">${distanceDelta(r)}</div>
       <div class="compare-meta">${run.stationCount} 站 · ${r.evals.toLocaleString()} 次评估</div>
       <div class="compare-coord">${formatStations(r,'<br>')}</div>
     </article>`;
   }).join('');
   $('#comparisonNote').hidden = false;
-  $('#comparisonNote').textContent = `本次种子 ${run.seedInput} · 以 0.01 m 精度比较，各方案均由最近驿站服务。`;
-  $('#bestDistance').textContent = best.value.toFixed(2) + ' m';
+  $('#comparisonNote').textContent = `本次种子 ${run.seedInput} · 按${run.planning?'综合评分':'平均距离'}保留两位小数比较 · ${run.planning?.capacity?'满站后可按件分流，虚线表示实际分配':'各地点由最近驿站服务'}。`;
+  $('#bestDistance').textContent = best.metrics.average.toFixed(2) + ' m';
   $('#improvement').textContent = (run.improvement*100).toFixed(2) + '%';
   $('#bestPosition').textContent = `${run.stationCount} 站 · ${formatStations(best)}`;
   $('#evaluations').textContent = best.evals.toLocaleString();
@@ -187,7 +309,8 @@ function showMap(mode) {
     button.setAttribute('aria-pressed', String(button.dataset.map === mode));
   }
   const row = results.find(r => r.algorithm === mode) || best;
-  $('#mapSummary').textContent = `${METHODS[row.algorithm].name} · ${row.p.length/2} 站 · ${row.value.toFixed(2)} m${mode === 'all' ? ' · 虚线连接 GABC 驿站' : ''}`;
+  $('#mapSummary').textContent = `${METHODS[row.algorithm].name} · ${row.p.length/2} 站 · 平均 ${row.metrics.average.toFixed(2)} m${mode === 'all' ? ' · 虚线连接 GABC 驿站' : ''}`;
+  renderLoads(row);
   drawMap();
 }
 
@@ -201,7 +324,15 @@ function drawMap(){const r=canvas.getBoundingClientRect(),d=devicePixelRatio||1;
   {const active=$('#useConstraints').checked,poly=(points,color,stroke)=>{ctx.beginPath();points.forEach((p,i)=>{const q=pt(p);i?ctx.lineTo(q[0],q[1]):ctx.moveTo(q[0],q[1])});ctx.closePath();ctx.fillStyle=color;ctx.fill();ctx.strokeStyle=stroke;ctx.lineWidth=1.5*d;ctx.stroke()};poly(areas.allowed,active?'#67aa781e':'#67aa780c',active?'#62a875':'#a8baa9');for(const z of areas.forbidden)poly(z.polygon,active?'#d875642e':'#d8756412',active?'#d87564':'#b9aaa6')}
   if(drawingArea&&areaPoints.length){const draft=[...areaPoints,...(areaPointer?[areaPointer]:[])];ctx.beginPath();draft.forEach((p,i)=>{const q=pt(p);i?ctx.lineTo(q[0],q[1]):ctx.moveTo(q[0],q[1])});ctx.strokeStyle='#d87564';ctx.lineWidth=2*d;ctx.setLineDash([5*d,4*d]);ctx.stroke();ctx.setLineDash([]);for(const p of areaPoints){const q=pt(p);ctx.beginPath();ctx.arc(q[0],q[1],4*d,0,Math.PI*2);ctx.fillStyle='#d87564';ctx.fill()}}
   const shown = results.find(r => r.algorithm === mapMode) || best;
-  if(shown&&demands.length){ctx.save();ctx.setLineDash([4*d,4*d]);ctx.strokeStyle=METHODS[shown.algorithm].color+'80';ctx.lineWidth=1*d;const stations=stationPoints(shown.p);for(const dem of demands){const nearest=stations.reduce((a,p)=>Math.hypot(p[0]-dem.x,p[1]-dem.y)<Math.hypot(a[0]-dem.x,a[1]-dem.y)?p:a,stations[0]),a=pt(nearest),q=pt([dem.x,dem.y]);ctx.beginPath();ctx.moveTo(...a);ctx.lineTo(...q);ctx.stroke()}ctx.restore()}
+  if(shown&&demands.length){
+    ctx.save();ctx.setLineDash([4*d,4*d]);ctx.strokeStyle=METHODS[shown.algorithm].color+'80';ctx.lineWidth=1.3*d;
+    const stations=stationPoints(shown.p);
+    for(const route of shown.metrics.routes){
+      const dem=demands[route.demand],a=pt(stations[route.station]),q=pt([dem.x,dem.y]);
+      ctx.beginPath();ctx.moveTo(...a);ctx.lineTo(...q);ctx.stroke();
+    }
+    ctx.restore();
+  }
   if (mapMode === 'all' || mapMode === 'gabc') {
   for(const s of sources)for(const station of stationPoints(s.p)){const [x,y]=pt(station);ctx.beginPath();ctx.arc(x,y,2.2*d,0,Math.PI*2);ctx.fillStyle='#edb83466';ctx.fill()}
   }
@@ -315,7 +446,7 @@ function drawChart() {
   c.save();
   c.translate(10,(top+bottom)/2);
   c.rotate(-Math.PI/2);
-  c.fillText('平均距离（m）',0,0);
+  c.fillText(planningEnabled?'综合评分（分）':'平均距离（m）',0,0);
   c.restore();
   if (!all.length) return;
   // 主曲线用宽实线，两个对照分别用虚线和点线，便于识别重合区间。
@@ -335,7 +466,7 @@ function drawChart() {
   const values = Object.entries(curves).map(([key,series]) => {
     c.fillStyle = METHODS[key].color;
     c.beginPath(); c.arc(x,Y(series[i]),3.5,0,Math.PI*2); c.fill();
-    return `<span style="color:${METHODS[key].color}">${key.toUpperCase()} ${series[i].toFixed(2)} m</span>`;
+    return `<span style="color:${METHODS[key].color}">${key.toUpperCase()} ${series[i].toFixed(2)} ${planningEnabled?"分":"m"}</span>`;
   });
   $('#cycleReadout').innerHTML = `<strong>第 ${i} 轮</strong>${values.join('')}`;
 }
@@ -352,18 +483,20 @@ function download(name,data,type='text/plain;charset=utf-8'){const a=document.cr
 function exportJSON() {
   if (!lastRun) return toast('请先运行四种方案');
   download('campusbee-result.json',JSON.stringify({
-    software: 'CampusBee', version: '1.2', generatedAt: new Date().toISOString(), ...lastRun
+    software: 'CampusBee', version: '2.0-dev', generatedAt: new Date().toISOString(), ...lastRun
   },null,2),'application/json');
 }
 
 function exportCSV() {
   if (!lastRun) return toast('请先运行四种方案');
-  const rows = [['方案','角色','驿站编号','x','y','加权平均距离(m)','距离减去GABC距离(m)','函数评估次数']];
+  const rows = [['方案','角色','驿站编号','x','y','加权平均距离(m)','距离减去GABC距离(m)','函数评估次数','最远距离(m)','负载不均度(%)','建设费(万元)','综合评分','本站件量','单站容量(件/日)']];
   for (const r of results) {
     const m = METHODS[r.algorithm];
     stationPoints(r.p).forEach(([x,y],i) => rows.push([
       m.name, r === best ? '主方案' : '对照', m.prefix+(i+1), x.toFixed(5), y.toFixed(5),
-      r.value.toFixed(4), (r.value-best.value).toFixed(4), r.evals
+      r.metrics.average.toFixed(4), (r.metrics.average-best.metrics.average).toFixed(4), r.evals,
+      r.metrics.farthest.toFixed(4), (100*r.metrics.imbalance).toFixed(3), lastRun.planning?r.metrics.cost:'',
+      lastRun.planning?r.value.toFixed(5):'',r.metrics.loads[i],lastRun.planning?.capacity||'不限'
     ]));
   }
   download('campusbee-comparison.csv','\uFEFF'+rows.map(r=>r.join(',')).join('\r\n'),'text/csv;charset=utf-8');
@@ -372,9 +505,13 @@ function exportCSV() {
 function exportReport() {
   if (!lastRun) return toast('请先运行四种方案');
   const rows = results.map(r => `<tr><td>${METHODS[r.algorithm].name}</td>
-    <td>${r.value.toFixed(2)} m</td><td>${distanceDelta(r)}</td>
+    <td>${r.metrics.average.toFixed(2)} m</td><td>${r.metrics.farthest.toFixed(2)} m</td>
+    <td>${(r.metrics.imbalance*100).toFixed(1)}%</td><td>${lastRun.planning?r.value.toFixed(2):'—'}</td><td>${distanceDelta(r)}</td>
     <td>${r.evals.toLocaleString()}</td><td>${formatStations(r,'<br>')}</td></tr>`).join('');
   const data = lastRun.demands.map(d => `<tr><td>${esc(d.name)}</td><td>${d.x}</td><td>${d.y}</td><td>${d.parcels}</td></tr>`).join('');
+  const policy=lastRun.planning;
+  const rule=policy?`平均距离、最远距离、均衡和费用的相对权重为 ${weightKeys.map(k=>policy.weights[k]).join(' / ')}。单站容量 ${policy.capacity?policy.capacity+' 件/日':'不限'}，单站建设费 ${policy.unitCost} 万元，共 ${best.metrics.cost} 万元。`:'课程模式按到最近站的平均距离选址。';
+  const links=best.metrics.routes.map(r=>`<tr><td>${esc(lastRun.demands[r.demand].name)}</td><td>S${r.station+1}</td><td>${r.parcels}</td><td>${r.distance.toFixed(2)} m</td></tr>`).join('');
   const html = `<!doctype html><html lang="zh-CN"><meta charset="utf-8">
     <title>CampusBee 选址实验报告</title>
     <style>
@@ -386,14 +523,18 @@ function exportReport() {
     <h1>校园快递驿站选址优化报告</h1>
     <p>${new Date().toLocaleString()} · 随机种子 ${esc(lastRun.seedInput)}</p>
     <h2>GABC 主方案</h2>
-    <p>规划 ${lastRun.stationCount} 个驿站，需求加权平均直线距离为 ${best.value.toFixed(2)} m，
-    较初始最优布局缩短 ${(lastRun.improvement*100).toFixed(2)}%。</p>
+    <p>规划 ${lastRun.stationCount} 个驿站，需求加权平均直线距离为 ${best.metrics.average.toFixed(2)} m，目标值较初始最优布局改善 ${(lastRun.improvement*100).toFixed(2)}%。</p>
+    <p>${rule}</p>
+    ${recommendationHtml(lastRun)}
     <h2>方案对比</h2>
-    <table><thead><tr><th>方案</th><th>加权平均距离</th><th>与主方案比较</th><th>评估次数</th><th>驿站坐标</th></tr></thead><tbody>${rows}</tbody></table>
+    <table><thead><tr><th>方案</th><th>加权平均距离</th><th>最远距离</th><th>不均度</th><th>综合分</th><th>与主方案比较</th><th>评估次数</th><th>驿站坐标</th></tr></thead><tbody>${rows}</tbody></table>
     <p>GABC、ABC 与 GA 使用相同初始布局，种群规模 ${lastRun.foodCount}，共 ${lastRun.cycles} 轮。
     侦察蜂阈值 ${lastRun.limit}，引导系数上限 1.5。贪心增站单独统计逐站评估次数。</p>
     <p>区域约束${lastRun.constraintsEnabled ? '已启用' : '未启用'}，每个坐标单位 ${lastRun.scale} 米。
-    结果仅反映本次运行的加权平均直线距离。</p>
+    距离按直线估算，未计道路绕行。</p>
+    <h2>GABC 服务分配</h2>
+    <p>${best.metrics.loads.map((v,i)=>'S'+(i+1)+' 站 '+v+' 件').join(' · ')}</p>
+    <table><thead><tr><th>地点</th><th>站点</th><th>件/日</th><th>距离</th></tr></thead><tbody>${links}</tbody></table>
     <h2>需求点数据</h2>
     <table><thead><tr><th>需求点</th><th>X</th><th>Y</th><th>日快递量</th></tr></thead><tbody>${data}</tbody></table>
     <button onclick="window.print()">打印 / 另存为 PDF</button></html>`;
@@ -413,7 +554,7 @@ async function restoreCloudSession(){if(!getToken())return;try{cloudUser=await c
 async function refreshCloudProjects(){if(!cloudUser)return;const selected=$('#cloudProjectSelect').value;cloudProjects=await cloudApi('/api/projects');const menu=$('#cloudProjectSelect');menu.innerHTML='<option value="">新建云端项目…</option>';for(const project of cloudProjects){const option=document.createElement('option');option.value=project.id;option.textContent=project.name;menu.append(option)}if(cloudProjects.some(p=>p.id===selected))menu.value=selected;else menu.value='';if(menu.value)$('#cloudProjectName').value=cloudProjects.find(p=>p.id===menu.value).name;else $('#cloudProjectName').value='我的校园选址方案'}
 function projectSnapshot() {
   return {
-    schemaVersion: 3, demands, areas, constraintsEnabled: $('#useConstraints').checked,
+    schemaVersion: 4, demands, areas, constraintsEnabled: $('#useConstraints').checked,
     settings: settings(), sources, lastRun
   };
 }
@@ -427,6 +568,9 @@ function restoreProject(data) {
   areas = structuredClone(data.areas);
   $('#useConstraints').checked = data.constraintsEnabled !== false;
   const config = data.settings || {};
+  const savedPolicy = data.schemaVersion===4 ? config.planning : null;
+  if (savedPolicy) CampusBeeABC.planningPolicy(savedPolicy);
+  setPolicy(savedPolicy);
   for (const id of ['foodCount','stationCount','cycles','limit','scale']) {
     if (Number.isFinite(+config[id])) $('#'+id).value = +config[id];
   }
@@ -440,12 +584,25 @@ function restoreProject(data) {
   drawChart();
   const run = data.lastRun;
   // 旧版项目缺少 GABC 和 GA，保留输入，等待用户重新计算。
-  if (data.schemaVersion === 3 && run?.primary === 'gabc'
+  if ([3,4].includes(data.schemaVersion) && run?.primary === 'gabc'
       && validResults(run.results,settings()) && Number.isFinite(run.improvement)) {
     const current = settings();
     if (['stationCount','foodCount','cycles','limit','scale'].some(id => run[id] !== current[id])) return;
     const points = Array.isArray(data.sources) ? data.sources.filter(s =>
       Array.isArray(s?.p) && s.p.length === 2*current.stationCount && s.p.every(Number.isFinite)) : [];
+    if (JSON.stringify(run.planning??null)!==JSON.stringify(current.planning)
+        || JSON.stringify(run.demands)!==JSON.stringify(demands)) return;
+    for (const r of run.results) {
+      r.metrics=CampusBeeABC.evaluateLayout({...current,demands},r.p);
+      if (Math.abs(r.metrics.score-r.value)>1e-7) return;
+    }
+    if (run.recommendation) {
+      const {selected,options}=run.recommendation;
+      if (!current.planning || selected!==current.stationCount || !Array.isArray(options) || options.length!==8
+        || !options.every((r,i)=>r?.k===i+1 && (r.feasible ?
+          [r.score,r.average,r.farthest,r.imbalance,r.cost,r.saved??0].every(Number.isFinite)
+          : Number.isFinite(r.shortage))) || !options[selected-1].feasible) run.recommendation=null;
+    }
     renderResults(run,points);
   }
 }
@@ -462,14 +619,14 @@ function resetDrawing() {
 }
 
 async function handleAuthSubmit(e){e.preventDefault();const username=$('#authUsername').value.trim(),password=$('#authPassword').value;try{const result=await cloudApi(authMode==='login'?'/api/auth/login':'/api/auth/register',{method:'POST',body:JSON.stringify({username,password})});sessionStorage.setItem('campusbeeToken',result.token);cloudUser=result.user;$('#cloudProjectSelect').innerHTML='<option value="">新建云端项目…</option>';$('#cloudProjectName').value='我的校园选址方案';showAccountState();await refreshCloudProjects();toast(authMode==='login'?'登录成功':'账户创建成功');$('#authPassword').value=''}catch(err){toast(err.message)}}
-async function saveCloudProject(){if(!cloudUser){$('#accountDialog').hidden=false;return toast('请先登录账户')}const name=$('#cloudProjectName').value.trim();if(!name)return toast('请填写项目名称');const selected=$('#cloudProjectSelect').value;const payload={name,data:projectSnapshot()};try{const saved=await cloudApi(selected?`/api/projects/${selected}`:'/api/projects',{method:selected?'PUT':'POST',body:JSON.stringify(payload)});await refreshCloudProjects();$('#cloudProjectSelect').value=saved.id;$('#cloudProjectName').value=saved.name;toast('项目已保存到云端')}catch(err){toast(err.message)}}
+async function saveCloudProject(){if(!cloudUser){$('#accountDialog').hidden=false;return toast('请先登录账户')}const name=$('#cloudProjectName').value.trim();if(!name)return toast('请填写项目名称');const selected=$('#cloudProjectSelect').value;try{const payload={name,data:projectSnapshot()};const saved=await cloudApi(selected?`/api/projects/${selected}`:'/api/projects',{method:selected?'PUT':'POST',body:JSON.stringify(payload)});await refreshCloudProjects();$('#cloudProjectSelect').value=saved.id;$('#cloudProjectName').value=saved.name;toast('项目已保存到云端')}catch(err){toast(err.message)}}
 async function loadCloudProject(){const id=$('#cloudProjectSelect').value;if(!id)return toast('请先选择一个云端项目');try{const project=await cloudApi(`/api/projects/${id}`);restoreProject(project.data);$('#cloudProjectName').value=project.name;toast(`已打开项目：${project.name}`)}catch(err){toast(err.message)}}
 async function deleteCloudProject(){const id=$('#cloudProjectSelect').value;if(!id)return toast('请先选择一个云端项目');if(!confirm('删除后无法恢复这个云端项目，确定继续吗？'))return;try{await cloudApi(`/api/projects/${id}`,{method:'DELETE'});$('#cloudProjectName').value='我的校园选址方案';await refreshCloudProjects();toast('云端项目已删除')}catch(err){toast(err.message)}}
 async function logoutCloud(){try{await cloudApi('/api/auth/logout',{method:'POST'})}catch{}sessionStorage.removeItem('campusbeeToken');cloudUser=null;cloudProjects=[];showAccountState();$('#cloudProjectSelect').innerHTML='<option value="">选择项目</option>';$('#cloudProjectName').value='我的校园选址方案';toast('已退出登录；当前页面数据保留在工作区')}
 function addDemand(x=0,y=0,name=null,parcels=50){demands.push({name:name||`新需求点${demands.length+1}`,x:+x.toFixed(2),y:+y.toFixed(2),parcels:+parcels});invalidateResults();renderTable()}
 $('#demandBody').addEventListener('input',e=>{const tr=e.target.closest('tr');if(!tr)return;const d=demands[+tr.dataset.i],k=e.target.dataset.k;if(!d||!k)return;d[k]=k==='name'?e.target.value:+e.target.value;$('#demandCount').textContent=`${demands.length} 个需求点 · ${demands.reduce((a,v)=>a+(+v.parcels||0),0).toLocaleString()} 件/日`;invalidateResults();drawMap()});
 $('#demandBody').addEventListener('click',e=>{const b=e.target.closest('[data-remove]');if(b){demands.splice(+b.dataset.remove,1);invalidateResults();renderTable()}});
-$('#addDemandBtn').addEventListener('click',()=>addDemand());$('#restoreDemand').addEventListener('click',()=>{demands=structuredClone(DEFAULT_DEMAND);invalidateResults();renderTable();toast('已恢复演示需求数据')});$('#resetBtn').addEventListener('click',()=>{demands=structuredClone(DEFAULT_DEMAND);areas=structuredClone(DEFAULT_AREAS);$('#useConstraints').checked=true;$('#foodCount').value=24;$('#stationCount').value=3;$('#cycles').value=120;$('#limit').value=18;$('#scale').value=50;if($('#seed'))$('#seed').value='';syncConfig();
+$('#addDemandBtn').addEventListener('click',()=>addDemand());$('#restoreDemand').addEventListener('click',()=>{demands=structuredClone(DEFAULT_DEMAND);invalidateResults();renderTable();toast('已恢复演示需求数据')});$('#resetBtn').addEventListener('click',()=>{demands=structuredClone(DEFAULT_DEMAND);areas=structuredClone(DEFAULT_AREAS);$('#useConstraints').checked=true;$('#foodCount').value=24;$('#stationCount').value=3;$('#cycles').value=120;$('#limit').value=18;$('#scale').value=50;if($('#seed'))$('#seed').value='';setPolicy(defaultPolicy);syncConfig();
   resetDrawing();
   clearRun('运行后展示 GABC 和三种对照的结果');
   syncAreasUI();
@@ -481,12 +638,15 @@ $('#downloadTemplate').addEventListener('click',()=>download('campusbee-demand-t
 $('#applyConstraints').addEventListener('click',()=>{try{areas=parseAreas();invalidateResults();syncAreasUI();toast('区域约束已应用')}catch(e){toast(e.message)}});
 $('#useConstraints').addEventListener('change',()=>{invalidateResults();drawMap()});
 ['foodCount','stationCount','cycles','limit','scale','seed'].forEach(id=>$('#'+id).addEventListener('input',()=>{syncConfig();invalidateResults();if(id==='scale')drawMap()}));
-$('#runBtn').addEventListener('click', () => {
-  runComparison().catch(err => {
+function startRun(recommend) {
+  runComparison(recommend).catch(err => {
     toast(err.message);
-    $('#runStatus').textContent = '检查设置后重试';
+    $('#runStatus').textContent = err.message;
   });
-});
+}
+$('#runBtn').addEventListener('click',()=>startRun(false));
+$('#recommendBtn').addEventListener('click',()=>startRun(true));
+$('#constraintJson').addEventListener('input',invalidateResults);
 $('#btnStop').addEventListener('click', () => clearRun('已停止计算，可重新运行'));
 $('#placeModeBtn').addEventListener('click',()=>{adding=!adding;drawingArea=false;areaPoints=[];$('#finishAreaBtn').disabled=true;$('#cancelAreaBtn').hidden=true;$('#placeModeBtn').textContent=adding?'✓ 点击地图放置':'＋ 地图选址';$('#placeModeBtn').classList.toggle('button-primary',adding);$('#mapTip').textContent=adding?'点击地图放置所选地点；名称和日件量可在下方表格修改':'选择地点类型后点击“地图选址”，再点地图放置；绘制禁建区时逐点点击边界。';drawMap()});
 $('#drawForbiddenBtn').addEventListener('click',()=>{drawingArea=true;adding=false;areaPoints=[];areaPointer=null;$('#placeModeBtn').classList.remove('button-primary');$('#placeModeBtn').textContent='＋ 地图选址';$('#finishAreaBtn').disabled=true;$('#cancelAreaBtn').hidden=false;$('#mapTip').textContent='绘制模式：逐点点击地图边界，至少 3 个点后点击“完成绘制”。';drawMap()});
@@ -516,6 +676,6 @@ canvas.addEventListener('click',e=>{const [x,y]=mapPosition(e);if(drawingArea){a
 canvas.addEventListener('mousemove',e=>{const [x,y]=mapPosition(e);$('#mapCoords').textContent=`坐标：(${x.toFixed(2)}, ${y.toFixed(2)})${drawingArea?` · 已选 ${areaPoints.length} 点`:adding?' · 点击放置地点':''}`;if(drawingArea){areaPointer=[x,y];drawMap()}});
 $('#clearBeeBtn').addEventListener('click',()=>{sources=[];drawMap();toast('已清除地图上的蜜源点')});$('#reportBtn').addEventListener('click',exportReport);$('#exportCsv').addEventListener('click',exportCSV);$('#exportJson').addEventListener('click',exportJSON);
 window.addEventListener('resize',()=>{drawMap();drawChart()});
-function init(){syncConfig();syncAreasUI();renderTable();drawChart();setAuthMode('login');showAccountState();restoreCloudSession()}
+function init(){refreshPolicy();syncConfig();syncAreasUI();renderTable();drawChart();setAuthMode('login');showAccountState();restoreCloudSession()}
 init();
 })();

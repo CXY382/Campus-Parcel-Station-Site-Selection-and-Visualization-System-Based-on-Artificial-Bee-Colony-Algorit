@@ -56,8 +56,8 @@ def draw(campus: Campus, results: list[Result], output: Path, show: bool = True)
         draw_map(map_axes, campus, primary, zh)
         draw_distances(bar_axes, results, zh)
         draw_curves(curve_axes, results, zh)
-        fig.text(.056, .03, (f"示意平面    /    1 单位 = {campus.scale:g} 米    /    虚线连接最近驿站"
-                              if zh else f"Model coordinates    /    {campus.scale:g} m per unit    /    Nearest station links"),
+        fig.text(.056, .03, (f"示意平面    /    1 单位 = {campus.scale:g} 米    /    虚线连接服务驿站"
+                              if zh else f"Model coordinates    /    {campus.scale:g} m per unit    /    Assigned station links"),
                  size=9, color=MUTED)
         fig.text(.946, .03, ("第 0 轮为初始种群，贪心增站只比较最终布局。" if zh else
                               "Iteration 0 is the initial population. Greedy has no iteration curve."),
@@ -84,9 +84,13 @@ def draw_map(ax, campus: Campus, main: Result, zh: bool):
         ax.add_patch(Polygon(zone, facecolor="#f8e1db", edgecolor="#d78271", hatch="//", lw=1))
     points = stations(main.layout)
     peak_demand = max(q.parcels for q in campus.demands)
+    links = [[] for _ in campus.demands]
+    if main.metrics:
+        for route in main.metrics["routes"]:
+            links[route["demand"]].append(points[route["station"]])
     for i, d in enumerate(campus.demands):
-        x, y = min(points, key=lambda p: math.hypot(d.x-p[0], d.y-p[1]))
-        ax.plot([x, d.x], [y, d.y], color=GREEN, lw=1.1, linestyle=(0, (4, 4)), alpha=.65, zorder=2)
+        for x, y in links[i] or [min(points, key=lambda p: math.hypot(d.x-p[0], d.y-p[1]))]:
+            ax.plot([x, d.x], [y, d.y], color=GREEN, lw=1.1, linestyle=(0, (4, 4)), alpha=.65, zorder=2)
         area = 55 + 240 * d.parcels / peak_demand
         ax.scatter(d.x, d.y, s=area, c=ORANGE, edgecolors="white", lw=1.5, zorder=3)
         if len(campus.demands) <= 18:
@@ -127,13 +131,16 @@ def draw_distances(ax, results: list[Result], zh: bool):
 
 
 def draw_curves(ax, results: list[Result], zh: bool):
-    ax.set_title("各轮历史最短距离（米）" if zh else "Best distance so far (m)", loc="left",
+    title = "各轮历史最短距离（米）" if zh else "Best distance so far (m)"
+    if results[0].metrics:
+        title = "各轮历史最低综合评分" if zh else "Best score so far"
+    ax.set_title(title, loc="left",
                  size=14, pad=14, weight="bold", color=INK)
     ax.grid(axis="y", color=GRID, lw=.8)
     for row, color, line in zip(results[:3], [PURPLE, GREEN, BLUE], ["-", "--", ":"]):
         ax.plot(row.history, label=row.name, color=color, ls=line, lw=2.2)
     main = results[0]
-    first = next(i for i,v in enumerate(main.history) if v <= main.distance + .1)
+    first = next(i for i,v in enumerate(main.history) if v <= main.history[-1] + .1)
     ax.axvline(first, color=MUTED, ls="--", lw=.9, alpha=.75)
     ax.scatter(first, main.history[first], s=45, color=PURPLE, edgecolors="white", zorder=4)
     ax.set_xlim(0, len(main.history)-1)
@@ -142,5 +149,7 @@ def draw_curves(ax, results: list[Result], zh: bool):
     ax.legend(frameon=False, ncol=3, loc="upper right", fontsize=9, columnspacing=1, handlelength=1.6)
     note = (f"第 {first} 轮起，GABC 与最终值的差距不超过 0.10 米" if zh else
             f"From iteration {first}, GABC stays within 0.10 m of its final value")
+    if main.metrics:
+        note = f"第 {first} 轮起，GABC 距最终值不超过 0.10 分" if zh else f"Within 0.10 points from iteration {first}"
     ax.text(.97, .63, note, transform=ax.transAxes, ha="right", color=PURPLE, fontsize=9,
             bbox=dict(boxstyle="round,pad=.48", facecolor="#f4f0fc", edgecolor="none", alpha=.96))

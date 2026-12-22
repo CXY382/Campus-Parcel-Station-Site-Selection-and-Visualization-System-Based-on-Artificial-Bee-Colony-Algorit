@@ -31,7 +31,7 @@
         }, 30);
         return;
       }
-      worker = new Worker(options.workerUrl || 'core/abc-worker.js?v=gabc-1');
+      worker = new Worker(options.workerUrl || 'core/abc-worker.js?v=planning-1');
       worker.onmessage = event => {
         const msg = event.data;
         if (settled || msg.id !== id) return;

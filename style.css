@@ -98,3 +98,51 @@ body{font-size:18px;line-height:1.7}
   .compare-name .winner{margin-left:auto}
   #cycleReadout{font-size:12px}
 }
+
+/* 规划目标、站数对比与服务归属 */
+.policy,.recommendation,.load-panel,.policy [hidden]{min-width:0}
+[hidden]{display:none!important}
+.policy,.recommendation{padding:24px 28px;margin-bottom:20px}
+.policy-top,.policy-bottom,.load-title{display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap}
+.policy h3,.recommendation h3,.load-panel h3{font-size:19px;margin:0}
+.policy p,.recommendation p,.load-panel p{font-size:14px;line-height:1.7;color:#596f68;margin:4px 0 0}
+.mode-switch{display:flex;gap:4px;background:#f0f4f1;border-radius:10px;padding:4px}
+.mode-switch button{border:0;background:none;color:#4b655b;padding:9px 16px;border-radius:7px;font-size:15px;font-weight:600;cursor:pointer}
+.mode-switch [aria-pressed=true]{background:white;color:var(--green-dark);box-shadow:0 1px 5px #183d291a}
+.policy-grid{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:24px;margin:22px 0}
+.policy-grid label{font-size:15px;font-weight:600;min-width:0}
+.policy-grid output{float:right;color:var(--green);font-family:var(--mono);font-variant-numeric:tabular-nums}
+.policy-grid input{display:block;width:100%;margin:9px 0 0;min-width:0}
+.policy-grid input[type=number]{font:inherit;border:1px solid #cad9d1;padding:8px 12px;border-radius:8px;color:var(--ink);background:#fafcfb}
+.policy-grid input[type=range]{height:36px;accent-color:var(--green)}
+.policy-bottom{padding-top:16px;border-top:1px solid var(--line)}
+#capacityHint{font-size:15px;color:var(--green-dark)}
+#capacityHint.warn{color:#ae4c21}
+.policy-details,.load-panel details{margin-top:12px;color:var(--green-dark);font-size:14px}
+.policy-details summary,.load-panel summary{cursor:pointer}
+.recommendation h3{color:var(--green-dark)}
+.plan-scroll{overflow-x:auto;max-width:100%;margin-top:14px}
+.plan-scroll table{width:100%;min-width:690px;border-collapse:collapse;font-size:14px;font-variant-numeric:tabular-nums}
+.plan-scroll th,.plan-scroll td{white-space:nowrap;font-size:inherit;padding:10px 12px;text-align:right;border-bottom:1px solid var(--line);width:auto}
+.plan-scroll :is(td,th):first-child{text-align:left}
+.plan-scroll .selected td{background:#e5f6ed;color:#075b45;font-weight:700}
+.plan-scroll .short td{color:#916035;background:#fffbf4}
+.load-panel{border-block:1px solid var(--line);margin-top:20px;padding:18px 0}
+.load-title span{font-size:14px;color:#546b61}
+.loads{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(200px,100%),1fr));gap:14px 24px;margin-top:16px}
+.loads div{font-size:14px;display:grid;grid-template-columns:auto 1fr;gap:6px 10px}
+.loads span{text-align:right;font-variant-numeric:tabular-nums}
+.loads progress{grid-column:1/-1;width:100%;height:10px;accent-color:var(--green)}
+.loads .full-load progress{accent-color:#c97635}
+.load-panel .plan-scroll table{min-width:480px}
+.compare-metrics{line-height:1.8;font-size:14px;padding:8px 0;color:#40594f}
+@media(max-width:1320px){.policy-grid{grid-template-columns:repeat(3,minmax(0,1fr))}}
+@media(max-width:760px){
+  .policy,.recommendation{padding:18px 16px}
+  .policy-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:13px}
+  .policy-grid label,.mode-switch button{font-size:14px}
+  .policy-bottom button{width:100%}
+  .policy p,.recommendation p,.load-panel p{font-size:13px}
+  .plan-scroll table{font-size:13px}
+  .plan-scroll td,.plan-scroll th{padding:9px 8px}
+}

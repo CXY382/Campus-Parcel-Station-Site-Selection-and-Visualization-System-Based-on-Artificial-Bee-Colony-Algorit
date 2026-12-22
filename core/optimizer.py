@@ -26,7 +26,14 @@ class Result:
     layout: Layout
     distance: float
     evaluations: int
-    history: list[float]  # 第 0 项为初始最优；贪心不按轮迭代，留空。
+    history: list[float]  # 课程模式记录米，规划模式记录综合评分。
+    metrics: dict | None = None
+
+    @classmethod
+    def from_layout(cls, campus, name, layout, objective, evaluations, history):
+        metrics = campus.evaluate_plan(layout) if campus.planning is not None else None
+        distance = metrics["average"] if metrics else objective
+        return cls(name, layout, distance, evaluations, history, metrics)
 
 
 Progress = Callable[[str, int, float, int, int], None]
@@ -70,7 +77,7 @@ class PopulationSearch:
             history.append(self.best.value)
             if progress:
                 progress(self.name, cycle, self.best.value, self.evaluations, restarts)
-        return Result(self.name, self.best.p, self.best.value, self.evaluations, history)
+        return Result.from_layout(self.campus, self.name, self.best.p, self.best.value, self.evaluations, history)
 
 
 class BeeColony(PopulationSearch):
@@ -210,7 +217,7 @@ def greedy(campus: Campus) -> Result:
             if cost < distance:
                 distance, choice = cost, i
         layout.extend(pool.pop(choice))
-    return Result("贪心增站", layout, distance, evaluations, [])
+    return Result.from_layout(campus, "贪心增站", layout, distance, evaluations, [])
 
 
 def compare(campus: Campus, progress: Progress | None = None) -> list[Result]:

@@ -174,6 +174,103 @@
     };
   }
 
+  // 规划模式：四项指标分别用 500 米、500 米、完全失衡和 100 万元作固定参照。
+  // 参照值不依赖站数或候选集，因而同一组偏好下不同站数的分数可以直接比较。
+  function planningPolicy(plan) {
+    if (plan == null) return null;
+    const {capacity, unitCost, weights} = plan;
+    if (!Number.isSafeInteger(capacity) || capacity < 0 || capacity > 1e12)
+      throw new Error('单站容量必须为 0 至 10¹² 的整数，0 表示不限。');
+    if (!Number.isFinite(unitCost) || unitCost < 0 || unitCost > 1e6)
+      throw new Error('请填写有效的单站建设费（0 至 1,000,000 万元）。');
+    const values = ['average', 'farthest', 'balance', 'cost'].map(key => weights?.[key]);
+    if (values.some(w => !Number.isFinite(w) || w < 0 || w > 100))
+      throw new Error('各项权重须在 0 至 100 之间。');
+    if (!values.slice(0, 3).some(w => w > 0))
+      throw new Error('平均距离、最远距离和负载均衡至少选择一项。建站费相同时只看费用无法区分位置。');
+    return {capacity, unitCost, weights, totalWeight: values.reduce((a,b) => a+b, 0)};
+  }
+
+  // 保留与原始数据的索引关系，避免无效需求被过滤后，分配表指向其他地点。
+  function checkedDemands(config) {
+    const rows=config.demands;
+    if (!Array.isArray(rows) || !rows.length || rows.some(row =>
+      !row || !Number.isFinite(+row.x) || !Number.isFinite(+row.y) ||
+      Math.abs(+row.x)>10 || Math.abs(+row.y)>10 || !(+row.parcels>0 && +row.parcels<=1e12)))
+      throw new Error('请检查需求点坐标（−10 至 10）与日件量（大于 0 且不超过 10¹²）。');
+    if (config.scale!=null && !(+config.scale>0 && +config.scale<=10000))
+      throw new Error('每坐标单位距离须大于 0 且不超过 10000 米。');
+    return prepareDemands(rows);
+  }
+
+  function requireCapacity(d, k, policy) {
+    if (!policy?.capacity) return;
+    if (d.ws.some(w => !Number.isSafeInteger(w)) || !Number.isSafeInteger(d.total))
+      throw new Error('启用容量限制后，需求量须为正整数件。');
+    const minimum = Math.ceil(d.total / policy.capacity);
+    if (k < minimum) throw new Error('每天 ' + d.total + ' 件，' + k + ' 个站只能处理 ' +
+      k*policy.capacity + ' 件。至少需要 ' + minimum + ' 个站，请增加站数或提高单站容量。');
+  }
+
+  // 启用容量时，优先分配改去次近站代价更大的地点。
+  // 同一地点可按件分给多站；记录每条实际服务关系，保证地图与打分一致。
+  function allocate(d, scale, policy, layout, details) {
+    const k = layout.length / 2, cap = policy?.capacity || 0;
+    const loads = Array(k).fill(0), routes = details ? [] : null;
+    let weighted = 0, farthest = 0;
+    const pending = cap ? [] : null;
+    function assign(i, station, amount, distance) {
+      loads[station] += amount;
+      weighted += amount * distance;
+      if (distance > farthest) farthest = distance;
+      if (routes) routes.push({demand:i, station, parcels:amount, distance:distance*scale});
+    }
+    for (let i=0; i<d.count; i++) {
+      let nearest=0, best=Infinity;
+      const distances = cap ? [] : null;
+      for (let j=0; j<k; j++) {
+        const dx=layout[2*j]-d.xs[i], dy=layout[2*j+1]-d.ys[i];
+        const distance=Math.sqrt(dx*dx+dy*dy);
+        if (cap) distances.push(distance);
+        if (distance < best) { nearest=j; best=distance; }
+      }
+      if (!cap) assign(i, nearest, d.ws[i], best);
+      else {
+        const order=distances.map((_,j)=>j).sort((a,b)=>distances[a]-distances[b]);
+        pending.push({i, order, distances, gap:k>1 ? distances[order[1]]-best : 0});
+      }
+    }
+    if (cap) {
+      pending.sort((a,b)=>b.gap-a.gap);
+      for (const {i,order,distances} of pending) {
+        let left=d.ws[i];
+        for (const j of order) {
+          const take=Math.min(left, cap-loads[j]);
+          if (take>0) assign(i,j,take,distances[j]);
+          left-=take;
+          if (!left) break;
+        }
+        if (left>0) throw new Error('总容量不足，无法分配全部需求。');
+      }
+    }
+    const average=weighted*scale/d.total;
+    farthest *= scale;
+    const imbalance=loads.reduce((sum,l)=>sum+Math.abs(l-d.total/k),0)/(2*d.total);
+    const cost=(policy?.unitCost || 0)*k;
+    const w=policy?.weights;
+    const score=policy ? 100*(w.average*average/500+w.farthest*farthest/500+
+      w.balance*imbalance+w.cost*cost/100)/policy.totalWeight : average;
+    return details ? {score, average, farthest, imbalance, cost, loads, routes} : score;
+  }
+
+  function evaluateLayout(config, layout) {
+    const d=checkedDemands(config), plan=planningPolicy(config.planning);
+    if (!d.count || !layout.length || layout.length%2 || !layout.every(Number.isFinite))
+      throw new Error('请提供有效的需求点和驿站坐标。');
+    requireCapacity(d,layout.length/2,plan);
+    return allocate(d,+config.scale || 50,plan,layout,true);
+  }
+
   /* ---------------- 适应度 ---------------- */
 
   /**
@@ -261,10 +358,21 @@
     var seed = hashSeed(seedInput);
     var rng = mulberry32(seed);
 
-    var areas = normalizeAreas(cfg.areas);
-    var demands = prepareDemands(cfg.demands);
+    var areas = normalizeAreas(cfg.constraintsEnabled === false ? {} : cfg.areas);
+    var demands = cfg.planning ? checkedDemands(cfg) : prepareDemands(cfg.demands);
     var scale = +cfg.scale > 0 ? +cfg.scale : 50;
-    var objective = makeObjective(demands, scale, areas);
+    const plan = planningPolicy(cfg.planning);
+    const original = makeObjective(demands, scale, areas);
+    function objective(solution) {
+      if (!plan) return original(solution);
+      // 贪心前缀未建齐时，只对临时容量不足的前缀放宽容量。完整方案始终执行硬约束。
+      const partial = solution.length < dims && plan.capacity && plan.capacity*solution.length/2 < demands.total;
+      return allocate(demands, scale, partial ? {...plan, capacity:0} : plan, solution, false);
+    }
+    function complete(layout, result) {
+      const metrics=allocate(demands, scale, plan, layout, true);
+      return {...result, metrics, bestDistance:metrics.average, bestScore:metrics.score};
+    }
 
     var K = Math.max(1, Math.min(64, Math.floor(+cfg.stationCount || 3)));
     var SN = Math.max(2, Math.floor(+cfg.foodCount || 24));
@@ -290,6 +398,7 @@
     }
     if (!demands.count) throw new Error('请提供有效的需求点和快递量。');
 
+    requireCapacity(demands, K, plan);
     function randomPoint() {
       var b = areas.bounds;
       for (var k = 0; k < 12000; k++) {
@@ -315,7 +424,7 @@
 
     function isBetter(a, b) { return a < b; }
 
-    // 同一批可行候选点中逐次选出使当前加权距离最短的点。
+    // 同一批可行候选点中逐次选出使当前目标值最低的点。
     // 前 K-1 步的目标值对应较少的站，不能纳入 K 站的历史最优。
     if (algorithm === 'greedy') {
       var pool = [], chosen = [], distance;
@@ -336,8 +445,8 @@
         if (index < 0) throw new Error('无法完成贪心增站。');
         chosen.push(pool.splice(index, 1)[0]);
       }
-      return { algorithm: algorithm, stations: chosen, bestDistance: distance, evals: evals,
-        history: [], cycles: 0, seed: seed, seedInput: String(seedInput) };
+      return complete(chosen.flat(), { algorithm: algorithm, stations: chosen, evals: evals,
+        history: [], cycles: 0, seed: seed, seedInput: String(seedInput) });
     }
 
     /* 初始化蜂群 */
@@ -539,11 +648,10 @@
     var stations = [];
     for (var s = 0; s < dims; s += 2) stations.push([bestSolution[s], bestSolution[s + 1]]);
 
-    return {
+    return complete(bestSolution, {
       algorithm: algorithm,
       sources: guided ? sources.map(function (s) { return { p: s.p.slice() }; }) : undefined,
       stations: stations,
-      bestDistance: bestValue,
       initialBest: initialBest,
       improvement: isFinite(initialBest) && initialBest > 0 ? (initialBest - bestValue) / initialBest : 0,
       history: history,
@@ -558,7 +666,7 @@
       repaired: useRepair,
       polished: doPolish,
       elapsedMs: t1 - t0
-    };
+    });
   }
 
   // 三种迭代算法从同一批初始布局出发，分别消耗 SN + 2 × SN × cycles 次评估。
@@ -568,16 +676,44 @@
       fixedBudget: true, repair: true, polish: false
     });
     var methods = [];
+    let recommendation = null;
+    if (cfg.recommend) {
+      const policy=planningPolicy(cfg.planning);
+      if (!policy) throw new Error('请先启用多目标规划。');
+      const d=checkedDemands(cfg);
+      requireCapacity(d,8,policy);
+      const options=[];
+      let winner;
+      for (let k=1; k<=8; k++) {
+        if (policy.capacity && k*policy.capacity < d.total) {
+          options.push({k, feasible:false, shortage:d.total-k*policy.capacity});
+          continue;
+        }
+        const trial=run({...cfg,stationCount:k,algorithm:'gabc'}, {
+          onCycle: info => hooks?.onCycle?.({...info, scanning:k}), shouldStop:hooks?.shouldStop
+        });
+        if (trial.stopped) return {methods:[], stopped:true};
+        const {score,average,farthest,cost,imbalance,loads}=trial.metrics;
+        const previous=options[k-2];
+        options.push({k, feasible:true, score, average, farthest, cost, imbalance, loads,
+          saved:previous?.feasible ? previous.average-average : null, stations:trial.stations});
+        if (!winner || score<winner.bestScore) winner=trial;
+      }
+      cfg.stationCount=winner.stations.length;
+      recommendation={selected:cfg.stationCount, options};
+      methods.push(winner);
+    }
     var order = ['gabc', 'abc', 'ga', 'greedy'];
-    for (var i = 0; i < order.length; i++) {
+    for (var i = methods.length; i < order.length; i++) {
       var result = run(Object.assign({}, cfg, { algorithm: order[i] }), hooks);
       methods.push(result);
       if (result.stopped) break;
     }
-    return { methods: methods, seedInput: cfg.seed };
+    return { methods: methods, seedInput: cfg.seed, recommendation };
   }
 
   return {
+    planningPolicy, evaluateLayout,
     run: run,
     compare: compare,
     computeFitness: computeFitness,

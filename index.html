@@ -4,8 +4,8 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#f5f7f3">
-  <title>CampusBee · 校园驿站选址优化</title>
-  <link rel="stylesheet" href="style.css?v=gabc-1">
+  <title>CampusBee · 校园驿站选址与决策支持</title>
+  <link rel="stylesheet" href="style.css?v=planning-1">
 </head>
 <body>
   <header class="topbar">
@@ -18,12 +18,41 @@
     <section class="hero">
       <div class="eyebrow">CAMPUS LOGISTICS · SITE OPTIMIZATION</div>
       <h1>把驿站放在<br><em>更方便的位置。</em></h1>
-      <p>设置快递需求、驿站数量和禁建区域。用全局最优引导人工蜂群算法（GABC）规划驿站位置，再与 ABC、遗传算法和贪心增站比较取件距离。</p>
-      <div class="hero-tags"><span>多站点选址</span><span>GABC 主方案</span><span>四种方案对比</span></div>
+      <p>按校内快递量和可建范围规划驿站。调整距离、负载与成本的权重，用全局最优引导人工蜂群算法（GABC）比较建几座站、分别建在哪儿。</p>
+      <div class="hero-tags"><span>多目标选址</span><span>容量分配</span><span>站数推荐</span></div>
     </section>
 
     <section class="workspace" id="workspace">
-      <div class="section-title"><div><div class="eyebrow">01 / OPTIMIZE</div><h2>选址工作台</h2></div><p>橙色圆点表示需求，按需设置驿站数量，蜂群在可行区域内搜索各站点组合位置。</p></div>
+      <div class="section-title"><div><div class="eyebrow">01 / OPTIMIZE</div><h2>选址工作台</h2></div><p>可以先推荐站数，也可以在优化设置中指定站数，比较四种选址方案。</p></div>
+      <section class="panel policy" aria-labelledby="policyHeading">
+        <div class="policy-top">
+          <div><h3 id="policyHeading">规划目标</h3><p id="policyHint">按权重分配重要性，系统自动折算为百分比。</p></div>
+          <div class="mode-switch" role="group" aria-label="优化模式">
+            <button id="planningMode" aria-pressed="true" type="button">多目标规划</button>
+            <button id="courseMode" aria-pressed="false" type="button">课程模式</button>
+          </div>
+        </div>
+        <div id="policyOptions">
+          <div class="policy-grid">
+            <label>平均距离<output id="averageOut" for="average">50%</output><input id="average" aria-label="平均距离权重" type="range" min="0" max="100" value="50"></label>
+            <label>最远距离<output id="farthestOut" for="farthest">20%</output><input id="farthest" aria-label="最远距离权重" type="range" min="0" max="100" value="20"></label>
+            <label>负载均衡<output id="balanceOut" for="balance">10%</output><input id="balance" aria-label="负载均衡权重" type="range" min="0" max="100" value="10"></label>
+            <label>建设费用<output id="costOut" for="cost">20%</output><input id="cost" aria-label="建设费用权重" type="range" min="0" max="100" value="20"></label>
+            <label>单站容量（件/日）<input id="capacity" type="number" step="1" min="0" max="1000000000000" value="300"></label>
+            <label>单站建设费（万元）<input id="unitCost" type="number" min="0" max="1000000" step="any" value="20"></label>
+          </div>
+          <div class="policy-bottom">
+            <div><strong id="capacityHint" role="status"></strong><p>容量填 0 表示不限。费用为示例估算，可按实际情况调整。</p></div>
+            <button id="recommendBtn" class="button button-primary" type="button">推荐站数并运行</button>
+          </div>
+          <details class="policy-details"><summary>怎样分配快递、计算评分和推荐站数？</summary>
+            <p>有容量限制时，优先安排改去次近站会多走更远的地点。在可用站中按距离从近到远分配，满站后剩余快递可按件分流。不限容量时，每个地点只去最近的站。</p>
+            <p>平均距离、最远距离各除以 500 米，建设费除以 100 万元。负载不均度等于各站件量与均摊值的绝对差之和除以全校件量的两倍。按权重求加权平均再乘 100，分数越低越好，可以超过 100 分。</p>
+            <p>固定站数时建设费相同。推荐时用同一个随机种子分别搜索 1 至 8 站，跳过总容量不足的方案，采用 GABC 综合分最低的站数，并用该站数运行三种对照。结果取决于参数和种子。</p>
+          </details>
+        </div>
+      </section>
+      <section id="recommendation" class="panel recommendation" aria-live="polite" hidden></section>
       <div class="work-grid">
         <aside class="panel settings">
           <div class="panel-heading"><h3>优化设置</h3><button class="icon-button" id="resetBtn" title="恢复示例数据">↺</button></div>
@@ -39,7 +68,7 @@
           <input id="seed" type="text" maxlength="64" placeholder="数字或文本种子" autocomplete="off">
           <label class="label-row" for="scale">每坐标单位距离 <output id="scaleOut">50 m</output></label>
           <input id="scale" type="range" min="10" max="100" step="5" value="50">
-          <div class="form-note">目标：最小化需求量加权平均直线距离。地图坐标范围为 −10 至 10。</div>
+          <div class="form-note">用当前站数比较四种算法。地图坐标范围为 −10 至 10。</div>
           <button class="button button-primary run-button" id="runBtn">运行 GABC 与三种对照</button>
           <button class="button button-soft full" id="btnStop" type="button" hidden>停止搜索</button>
           <div class="run-status" id="runStatus" role="status">等待开始</div>
@@ -64,9 +93,10 @@
           <div class="map-wrap"><canvas id="mapCanvas" aria-label="校园驿站选址地图"></canvas></div>
           <div class="map-tip" id="mapTip">示意坐标平面（非 GPS）。选择地点类型后地图选址；绘制禁建区时逐点点击边界。</div>
           <div class="map-actions"><select id="placeType" aria-label="新增地点类型"><option>教学楼</option><option>食堂</option><option>图书馆</option><option>体育场</option><option>宿舍区</option><option>自定义地点</option></select><label class="parcel-input">日件量 <input id="placeParcels" type="number" min="1" step="1" value="50"></label><button class="button button-soft" id="placeModeBtn">＋ 地图选址</button><button class="button button-soft" id="clearBeeBtn">清除蜜源点</button><span id="mapCoords">坐标：—</span></div>
+          <section id="loadPanel" class="load-panel" hidden></section>
           <div class="results-heading">
             <h3>方案对比</h3>
-            <div class="result-actions"><span>加权平均距离越短越好</span><button class="text-button" id="exportCsv">导出 CSV</button><button class="text-button" id="exportJson">导出 JSON</button></div>
+            <div class="result-actions"><span id="rankingRule">综合评分越低越好</span><button class="text-button" id="exportCsv">导出 CSV</button><button class="text-button" id="exportJson">导出 JSON</button></div>
           </div>
           <div class="comparison" id="comparison" aria-live="polite">
             <div class="empty-state">运行后将在此展示 GABC、ABC、遗传算法和贪心增站的结果</div>
@@ -77,26 +107,26 @@
 
       <div class="metrics-grid" id="metricsGrid">
         <article class="metric-card"><span>GABC 加权平均距离</span><strong id="bestDistance">—</strong></article>
-        <article class="metric-card"><span>GABC 较初始最优改善</span><strong id="improvement">—</strong></article>
+        <article class="metric-card"><span>GABC 目标值改善幅度</span><strong id="improvement">—</strong></article>
         <article class="metric-card"><span>GABC 推荐驿站与坐标</span><strong id="bestPosition">—</strong></article>
         <article class="metric-card"><span>GABC 函数评估次数</span><strong id="evaluations">—</strong></article>
       </div>
       <section class="panel convergence-panel">
-        <div class="results-heading"><h3>收敛过程</h3><span>每轮历史最优加权平均距离（m）</span></div>
+        <div class="results-heading"><h3>收敛过程</h3><span id="curveMetric">每轮历史最低综合评分</span></div>
         <div class="curve-legend">
           <span><i></i>GABC</span><span><i></i>ABC</span><span><i></i>GA</span>
-          <small>贪心增站逐个添加驿站，最终距离见方案对比。</small>
+          <small>贪心增站逐个添加驿站，结果见方案对比。</small>
         </div>
         <canvas id="convergence" aria-label="GABC、ABC 与 GA 的收敛曲线，横轴为迭代轮数，纵轴为加权平均距离，单位米"></canvas>
         <div class="curve-inspector" id="curveInspector" hidden>
           <label for="cyclePicker" id="cycleReadout"></label>
-          <input type="range" id="cyclePicker" aria-label="查看各轮的最优距离" min="0" step="1">
+          <input type="range" id="cyclePicker" aria-label="查看各轮的最低目标值" min="0" step="1">
         </div>
       </section>
     </section>
 
     <section class="section panel data-panel" id="demand">
-      <div class="section-title"><div><div class="eyebrow">02 / DEMAND DATA</div><h2>需求点与快递量</h2></div><p>可直接编辑表格，或导入 CSV。快递量用作距离目标的权重；每个需求点按最近驿站计距。</p></div>
+      <div class="section-title"><div><div class="eyebrow">02 / DEMAND DATA</div><h2>需求点与快递量</h2></div><p>可直接编辑表格，或导入 CSV。快递量用作距离权重。设置容量上限后，请输入整数件量。</p></div>
       <div class="table-tools"><div class="button-group"><button class="button button-outline" id="addDemandBtn">＋ 添加一行</button><label class="button button-outline import-button">导入 CSV<input id="csvInput" type="file" accept=".csv,text/csv"></label><button class="button button-soft" id="downloadTemplate">下载 CSV 模板</button></div><span id="demandCount">0 个需求点</span></div>
       <div class="table-scroll"><table><thead><tr><th>需求点名称</th><th>X 坐标</th><th>Y 坐标</th><th>日快递量（件）</th><th>操作</th></tr></thead><tbody id="demandBody"></tbody></table></div>
       <div class="table-foot"><span>坐标必须位于 −10 至 10；快递量必须大于 0。</span><button class="text-button" id="restoreDemand">恢复演示数据</button></div>
@@ -105,7 +135,7 @@
     <section class="section method-section" id="method">
       <div class="section-title"><div><div class="eyebrow">03 / MODEL</div><h2>模型与算法</h2></div><p>每个解由 K 个驿站的坐标组成。四种方法共用需求数据、驿站数、距离尺度和区域约束。</p></div>
       <div class="method-grid">
-        <article class="method-card"><span class="method-number">01</span><h3>目标函数</h3><p>按每个需求点的日快递量加权，计算该需求点到最近驿站的平均直线距离。</p><code>Σ(快递量ᵢ × minⱼ 距离ᵢⱼ) / Σ快递量ᵢ</code></article>
+        <article class="method-card"><span class="method-number">01</span><h3>目标函数</h3><p>课程模式只考虑最近站的加权平均距离。规划模式按实际分配的件量计距，同时考虑最远距离、负载与建设费用。</p><code>平均距离 = Σ(分配件量 × 直线距离) / 总件量</code></article>
         <article class="method-card"><span class="method-number">02</span><h3>GABC 主算法</h3><p>雇佣蜂和观察蜂参考邻近蜜源，并向历史最优布局靠近。侦察蜂会重新探索停滞的蜜源。引导系数 ψ 在 0 到 1.5 之间随机取值。</p><code>v = x + φ(x − xₖ) + ψ(x* − x)</code></article>
         <article class="method-card"><span class="method-number">03</span><h3>三种对照</h3><p>ABC 保留差分搜索，GA 通过选择、交叉和变异更新布局，贪心法每次增加一个站点。三种迭代算法共享初始种群和评估预算。</p><code>每轮评估次数 = 2 × 种群规模</code></article>
       </div>
@@ -137,8 +167,8 @@
       <p class="api-note">开发版账户数据保存在本地运行的 SQLite 数据库中。正式发布前需部署 HTTPS 服务并配置安全策略。</p>
     </section>
   </div>
-  <script src="core/abc.js?v=gabc-1"></script>
-  <script src="core/abc-client.js?v=gabc-1"></script>
-  <script src="app.js?v=gabc-1"></script>
+  <script src="core/abc.js?v=planning-1"></script>
+  <script src="core/abc-client.js?v=planning-1"></script>
+  <script src="app.js?v=planning-1"></script>
 </body>
 </html>

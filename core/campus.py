@@ -104,6 +104,26 @@ class Campus:
             self.demands.append(Demand(name, coordinate(row["x"]), coordinate(row["y"]), weight))
             self.total += weight
 
+        self.planning = config.get("planning")
+        if self.planning is not None:
+            plan = self.planning
+            if not isinstance(plan, dict) or not isinstance(plan.get("weights"), dict):
+                raise ValueError("规划参数格式错误")
+            self.weights = [float(plan["weights"][key]) for key in
+                            ("average", "farthest", "balance", "cost")]
+            if not all(0 <= w <= 100 for w in self.weights) or not any(self.weights[:3]):
+                raise ValueError("权重应在 0 至 100 之间，至少一个位置指标应大于零")
+            self.unit_cost = float(plan["unitCost"])
+            capacity = float(plan["capacity"])
+            if not 0 <= self.unit_cost <= 1e6 or not capacity.is_integer() or not 0 <= capacity <= 1e12:
+                raise ValueError("请检查单站费用与容量")
+            self.capacity = int(capacity)
+            if self.capacity:
+                if any(not d.parcels.is_integer() for d in self.demands) or self.total > 2**53-1:
+                    raise ValueError("启用容量限制时请输入整数件量")
+                if self.k*self.capacity < self.total:
+                    raise ValueError(f"总容量不足，至少需要 {math.ceil(self.total/self.capacity)} 座站")
+
         areas = config.get("areas", {}) if config.get("constraintsEnabled", True) else {}
         self.allowed = polygon(areas["allowed"]) if "allowed" in areas else []
         self.forbidden = [polygon(z["polygon"]) for z in areas.get("forbidden", [])]
@@ -116,10 +136,12 @@ class Campus:
             self.lower, self.upper, self.center = (-10., -10.), (10., 10.), (0., 0.)
 
     def objective(self, layout: Layout) -> float:
-        """每个需求点选择最近的站，用每日件量加权，返回平均直线距离（米）。
+        """课程模式返回加权平均距离（米），规划模式返回综合评分。
 
         候选布局先通过可行性处理。贪心法在逐站构造时也使用此函数。
         """
+        if self.planning is not None:
+            return self.evaluate_plan(layout, details=False)
         points = stations(layout)
         weighted = 0.0
         for demand in self.demands:
@@ -131,6 +153,56 @@ class Campus:
                     nearest = distance
             weighted += demand.parcels * nearest
         return weighted * self.scale / self.total
+
+    def evaluate_plan(self, layout: Layout, details: bool = True) -> dict | float:
+        """与网页共用分配规则。按转站增加的距离排序，满站后按件分流。"""
+        points = stations(layout)
+        k = len(points)
+        # 只对贪心增站尚未建齐且临时容量不足的前缀放宽限额。
+        cap = 0 if k < self.k and k*self.capacity < self.total else self.capacity
+        loads = [0.0] * k
+        tasks, routes = [], []
+        for i, d in enumerate(self.demands):
+            distances = []
+            for x, y in points:
+                dx, dy = d.x-x, d.y-y
+                distances.append(math.sqrt(dx*dx+dy*dy))
+            order = sorted(range(k), key=distances.__getitem__)
+            gap = distances[order[1]] - distances[order[0]] if k > 1 else 0
+            tasks.append((gap, i, order, distances))
+        if cap:
+            tasks.sort(key=lambda task: -task[0])
+        weighted = farthest = 0.0
+        for _, i, order, distances in tasks:
+            remaining = self.demands[i].parcels
+            for j in order:
+                qty = min(remaining, cap-loads[j]) if cap else remaining
+                if qty <= 0:
+                    continue
+                loads[j] += qty
+                weighted += qty*distances[j]
+                farthest = max(farthest, distances[j])
+                if details:
+                    routes.append(dict(demand=i, station=j, parcels=qty, distance=distances[j]*self.scale))
+                remaining -= qty
+                if not remaining:
+                    break
+            if remaining:
+                raise ValueError("站点容量不足")
+        average = weighted*self.scale/self.total
+        farthest *= self.scale
+        # 按站号逐项累加，与浏览器的浮点加法顺序一致。
+        deviation = 0.0
+        for load in loads:
+            deviation += abs(load - self.total/k)
+        imbalance = deviation/(2*self.total)
+        cost = k*self.unit_cost
+        a, b, c, e = self.weights
+        score = 100*(a*average/500+b*farthest/500+c*imbalance+e*cost/100)/(a+b+c+e)
+        if not details:
+            return score
+        return dict(score=score, average=average, farthest=farthest, imbalance=imbalance,
+                    cost=cost, loads=loads, routes=routes)
 
     def feasible(self, x: float, y: float) -> bool:
         if not (-10 <= x <= 10 and -10 <= y <= 10):

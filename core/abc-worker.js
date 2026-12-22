@@ -1,5 +1,5 @@
 /* global importScripts, CampusBeeABC */
-importScripts('./abc.js?v=gabc-1');
+importScripts('./abc.js?v=planning-1');
 
 self.onmessage = function (event) {
   const { type, id, config } = event.data;
