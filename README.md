@@ -1,12 +1,27 @@
 # CampusBee · 校园快递驿站选址优化系统
 
-**V2.1 开发版 · 第二阶段**　[课程版基线 eefcf15](https://github.com/CXY382/Campus-Parcel-Station-Site-Selection-and-Visualization-System-Based-on-Artificial-Bee-Colony-Algorit/tree/eefcf157460469ccd5c817c7398210b4070ca944) 保留在 `main` 的提交历史中。本分支 `software-copyright-dev` 默认打开**江西师范大学瑶湖校区（紫阳大道）**。地图可离线使用。原有课程实验可在工作台选择「课程示例」底图和「课程模式」复算。
+**V2.2 开发版 · 第三阶段**　[课程版基线 eefcf15](https://github.com/CXY382/Campus-Parcel-Station-Site-Selection-and-Visualization-System-Based-on-Artificial-Bee-Colony-Algorit/tree/eefcf157460469ccd5c817c7398210b4070ca944) 保留在 `main` 的提交历史中。本分支 `software-copyright-dev` 默认打开**江西师范大学瑶湖校区（紫阳大道）**。地图可离线使用。原有课程实验可在工作台选择「课程示例」底图和「课程模式」复算。
+
+## 启动与项目中心
+
+在包含 `start.py` 的目录打开终端，使用 Python 3.10 或更高版本。首次运行先装依赖。
+
+```powershell
+python -m pip install -r requirements.txt
+python start.py
+```
+
+保持终端开启，访问 [本机工作台](http://127.0.0.1:8000/)。网页和项目服务在同一端口启动。端口被占用时可运行 `python start.py --port 8001` 并使用终端显示的新地址。按 Ctrl+C 停止服务。
+
+- **保存第一份方案**　点右上角「项目中心」注册或登录，填写项目名，点「保存到云端」。工作台会显示版本号。已有项目用「保存修改」，要比较不同站数时可以改名后点「另存为新项目」。
+- **恢复一次修改**　在「我的项目」按名称搜索，点「历史版本」再「载入副本」。每个项目最多保留最近 10 个旧版本。误删的项目可以在「回收站」恢复。
+- **切换设备**　在另一台连接同一服务的设备上登录，刷新列表后打开已保存的项目。若两端都做了修改，先保存的一方保留原项目，另一方可另存副本，再打开最新版对比。
 
 ## 先试一次瑶湖校区站数推荐
 
 校园边界、建筑和道路来自 [© OpenStreetMap contributors](https://www.openstreetmap.org/copyright)，由 [Geofabrik 江西省数据](https://download.geofabrik.de/asia/china/jiangxi.html) 提取。地图数据按 ODbL 1.0 提供。件量、容量、费用均为模拟输入。详见[地图数据说明](docs/地图数据说明.md)和[用户操作手册](docs/用户操作手册.md)。
 
-1. 在项目根目录运行 `python -m http.server 5500 --bind 127.0.0.1`，访问 [选址工作台](http://127.0.0.1:5500/#workspace)。无需登录。也可双击 `index.html`，此时计算占用页面主线程，不支持在计算中途停止。
+1. 访问 [选址工作台](http://127.0.0.1:8000/#workspace)。无需登录。也可双击 `index.html`，此时计算占用页面主线程，不支持在计算中途停止。
 2. 在「优化设置」中把随机种子填成 `2026`，其他参数保持默认。点击 **推荐站数并运行**，查看 1 至 8 站的比较表。只想比较固定站数时，调节驿站数量后点 **运行 GABC 与三种对照**。
 3. 点击图书馆等橙色需求点，查看分配给哪座站、多少件、步行多远。虚线是到路网的直线接入段，实线是校园路网最短路。再次点击恢复全部路线。切换方案可核对各站负载和分配明细。
 4. 拖动需求点、画禁建区或切换至直线距离后重新运行。也可导入自己的校园图片，用两个已知间距的点校准比例尺。本地图片没有配套路网，仅支持直线距离。图片只在当前页面显示。
@@ -96,7 +111,7 @@ python demo.py
 - 在需求表中编辑地点、坐标和件量，或导入 CSV。地图支持添加教学楼、食堂、图书馆、体育场、宿舍区或自定义地点，也支持绘制、改名及删除禁建多边形。可建边界可在高级 JSON 中调整。
 - 四种方法使用相同需求、站数、容量、区域与评分规则。校区地图优先显示 GABC，选择「全部方案」可叠加四组站点并保留 GABC 路线。单独选择方案时，负载与分配表同步更新。
 - GABC 始终是主方案。规划模式按综合分、课程模式按加权平均距离比较，卡片按两位小数标注本次最佳，允许并列。收敛图从第 0 轮起显示历史最低目标值，贪心法仅比较最终 K 站结果。
-- CSV 每站一行，JSON 保留种子、分配、收敛和推荐明细。报告可打印或另存为 PDF。另行启动下方 API 可按账户保存、读取和同步云端项目。
+- CSV 每站一行，JSON 保留种子、分配、收敛和推荐明细。报告可打印或另存为 PDF。使用工作台上方的「导出项目」可生成能重新载入的项目文件。
 
 | 方案 | 地图标记 | 搜索方式 |
 | --- | --- | --- |
@@ -105,40 +120,24 @@ python demo.py
 | GA | 蓝色空心 G | 实数编码、三元锦标赛、算术交叉、逐坐标变异、精英保留 |
 | 贪心增站 | 红色空心 H | 在可行候选池内逐次选择使当前目标值最低的新站点 |
 
-第 5 版云端快照记录底图类型、数据版本、比例尺、距离模式、规划设置和推荐记录。图片文件本身不上传。第 3、4 版项目使用课程示例平面，第 3 版按课程模式载入，旧结果无法核对时需重新运行。为保留课程项目，请先在列表中选「新建云端项目…」，再输入新名称并保存。只修改名称会更新当前选中的项目。
+第 5 版云端快照记录底图类型、数据版本、比例尺、距离模式、规划设置和推荐记录。图片文件本身不上传。第 3、4 版项目使用课程示例平面，第 3 版按课程模式载入，旧结果无法核对时需重新运行。为保留原有课程项目，打开后填写新名称，点「另存为新项目」。
 
-## 本地启动账户与云端项目 API
+## 数据保存、迁移与备份
 
-需要 Python 3.10 或更高版本。在项目根目录打开终端：
+| 方式 | 保存的位置 | 恢复方法 |
+| --- | --- | --- |
+| 访客草稿 | 当前浏览器、同一网站地址 | 刷新或重新打开同一地址。共用设备上的其他访客也能看到 |
+| 登录后的草稿 | 当前标签页，按账户分开 | 刷新后恢复。主动退出会清除，关闭标签页前请先提交或导出 |
+| 云端项目 | 当前项目服务使用的 SQLite 数据库 | 同一账户点「我的项目」打开。仅在点击保存时提交，项目数据上限 2 MB |
+| 项目文件 | 手动下载的 JSON 文件 | 「导入项目」载入独立副本。文件上限 16 MB，不含登录信息和自定义底图图片 |
 
-```powershell
-py -m venv .venv
-.venv\Scripts\Activate.ps1
-pip install -r requirements.txt
-uvicorn backend.app:app --reload --host 127.0.0.1 --port 8000
-```
+**升级旧版**　先停用旧服务并备份原库。默认文件为 `backend/data/campusbee.sqlite3`，可用环境变量 `CAMPUSBEE_DB_PATH` 指向其他数据库。原目录升级会在首次启动时自动补齐表和字段，保留账户与项目。若解压到新目录，请在首次启动前将旧库的备份复制到新目录的上述空位置并命名为 `campusbee.sqlite3`。已有数据库请另行保留，避免覆盖。旧版网页需刷新到当前版本再更新项目。
 
-再开一个终端，在项目根目录启动网页静态服务：
+**整库备份**　在项目根目录运行 `python start.py --backup`。程序会在数据库旁生成带时间戳的独立副本并检查完整性。可先用 `CAMPUSBEE_DB_PATH` 指向旧库来备份。整库包含账户信息，请妥善保管，不要上传到 GitHub。分享单个方案请用「导出项目」。
 
-```powershell
-py -m http.server 5500
-```
+**设备范围**　默认服务只在本机运行。「云端」指连接的项目服务。两台设备分别启动各自的服务会产生两个独立数据库。跨设备使用时须将应用部署到两端均可访问的同一 HTTPS 服务，并使用同一数据库。前后端分开部署时，在载入 `core/projects.js` 前设置 `window.CAMPUSBEE_API_BASE` 为后端地址（不含 `/api`），并用 `CAMPUSBEE_ALLOWED_ORIGINS` 指定允许的网页来源，多个地址用逗号分隔。仅双击网页时请使用访客模式。
 
-浏览器访问 `http://127.0.0.1:5500`，即可注册账户并保存项目。SQLite 数据库默认写入 `backend/data/campusbee.sqlite3`；可通过环境变量 `CAMPUSBEE_DB_PATH` 指定其他数据库文件。API 默认地址是 `http://127.0.0.1:8000`。部署后端到服务器时，应在 `index.html` 引入 `app.js` 之前配置：
-
-本地 API 和 SQLite 数据只保存在运行后端的这台电脑上。要让不同设备真正同步，需先把 API 和数据库部署到所有设备都能访问的服务器。
-
-```html
-<script>window.CAMPUSBEE_API_BASE = "https://你的-api-域名";</script>
-<script src="data/yaohu.js"></script>
-<script src="core/walking.js"></script>
-<script src="core/campus-map.js"></script>
-<script src="core/abc.js?v=yaohu-1"></script>
-<script src="core/abc-client.js?v=yaohu-1"></script>
-<script src="app.js?v=yaohu-1"></script>
-```
-
-正式部署时设置 `CAMPUSBEE_ALLOWED_ORIGINS=https://你的网页域名`，将后端 CORS 限制到实际网页域名并使用 HTTPS；还需增加邮箱/手机验证与登录限流，并考虑将 SQLite 迁移到 PostgreSQL 等服务端数据库。当前注册不做邮箱/手机验证，也没有找回密码功能，适用于本地开发和课程演示，不能直接作为公开生产账户服务。
+「账户设置」支持修改密码及注销其他会话。开发版没有邮箱验证、忘记密码找回或永久删除项目的功能。更多细节见[操作手册](docs/用户操作手册.md)和[设计说明](docs/软件设计说明.md)。
 
 ## 输入数据
 
@@ -184,7 +183,10 @@ CSV 文件需包含 `x,y,parcels` 列，可选 `name` 列。`parcels` 是需求�
 
 - `index.html`：工作台、地图、数据表、约束配置和报告入口。
 - `style.css`：响应式界面样式。
-- `app.js` 负责交互、结果对比、绘图、云端项目和文件导出。
+- `app.js` 负责工作台交互、结果对比、绘图和实验导出。
+- `core/projects.js` 和 `projects.css` 负责账户、草稿、版本与回收站界面。
+- `core/snapshot.js` 校验项目数据，读写可移植的项目文件。
+- `start.py` 启动本机工作台或创建数据库备份。
 - `data/demand-points.csv`：可导入的示例 CSV 数据。
 - `docs/用户操作手册.md`：操作步骤与导出说明。
 - `docs/软件设计说明.md`：功能模块、数据结构和算法流程说明。
@@ -194,7 +196,7 @@ CSV 文件需包含 `x,y,parcels` 列，可选 `name` 列。`parcels` 是需求�
 ## 版本
 
 软件名称：CampusBee 校园快递驿站选址优化系统  
-版本：V2.1-dev（软著开发分支第二阶段）  
+版本：V2.2-dev（软著开发分支第三阶段）  
 运行环境：支持 HTML5 Canvas、File API、Blob、`structuredClone` 和 ES2022 的现代桌面/移动浏览器。
 
 
@@ -213,12 +215,15 @@ CSV 文件需包含 `x,y,parcels` 列，可选 `name` 列。`parcels` 是需求�
 - `test/core.test.cjs`：内核不变量测试。
 - `bench/ablation.cjs`：算法改动消融对比。
 
-运行内核测试：
+使用 Node.js 18 及以上版本和 Python 运行算法、地图、账户与项目测试。测试使用独立数据库。
 
 ```powershell
 node test/core.test.cjs
 node test/planning.test.cjs
 node test/walking.test.cjs
+node test/snapshot.test.cjs
+node test/drafts.test.cjs
+python -m pip install -r requirements-test.txt
 python -m unittest discover -s test
 ```
 

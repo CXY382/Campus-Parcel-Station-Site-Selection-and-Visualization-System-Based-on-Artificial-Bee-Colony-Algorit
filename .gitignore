@@ -6,3 +6,5 @@ backend/data/*.sqlite3-wal
 .venv/
 .env
 demo_output/
+test/qa-*.sqlite3*
+backend/data/*.sqlite3-journal

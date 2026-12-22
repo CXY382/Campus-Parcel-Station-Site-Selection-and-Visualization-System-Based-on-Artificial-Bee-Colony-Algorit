@@ -64,7 +64,7 @@ function useMap(next,fresh=false) {
   $('#stationCount').value=draft.k;
   resetDrawing();syncConfig();updateAtlas();
   clearRun('已载入'+mapLabel(mapSettings())+'，请运行选址');
-  syncAreasUI();renderTable();home();
+  syncAreasUI();renderTable();home();CampusProjects.changed();
 }
 let adding = false, drawingArea = false, areaPoints = [], areaPointer = null, scale = 50;
 let sources = [], best = null, results = [], lastRun = null, runningJob = null;
@@ -211,6 +211,7 @@ function clearRun(message) {
 }
 
 function invalidateResults() {
+  CampusProjects.changed();
   refreshPolicy();
   selected=-1;$('#siteInfo').hidden=true;
   if (lastRun || runningJob) clearRun('设置已更改，请重新运行四种方案');
@@ -248,6 +249,7 @@ async function runComparison(recommend=false) {
   syncConfig();
   areas = currentAreas;
   const config = settings();
+  CampusProjects.changed();
   clearRun(recommend?'正在比较 1 至 8 站…':'正在计算四种布局…');
   syncAreasUI();
   const constraintsEnabled = $('#useConstraints').checked;
@@ -294,6 +296,7 @@ async function runComparison(recommend=false) {
       gaCrossover: 0.9, gaMutation: 1 / (2 * config.stationCount)
     };
     renderResults(run, main.sources);
+    CampusProjects.changed();
   } catch (err) {
     if (runningJob !== job) return;
     clearRun(err.message || '计算未完成，请检查设置后重试');
@@ -565,7 +568,7 @@ function exportJSON() {
   if (!lastRun) return toast('请先运行四种方案');
   download('campusbee-result.json',JSON.stringify({
     mapAttribution:lastRun.map?.kind==='yaohu'?yaohu.credit+' · https://www.openstreetmap.org/copyright':undefined,
-    software: 'CampusBee', version: '2.1-dev', generatedAt: new Date().toISOString(), ...lastRun
+    software: 'CampusBee', version: '2.2-dev', generatedAt: new Date().toISOString(), ...lastRun
   },null,2),'application/json');
 }
 
@@ -627,24 +630,17 @@ function exportReport() {
   w.document.close();
 }
 function toast(s){const t=$('#toast');t.textContent=s;t.classList.add('show');clearTimeout(toast.timer);toast.timer=setTimeout(()=>t.classList.remove('show'),2600)}
-const API_BASE=(window.CAMPUSBEE_API_BASE||'http://127.0.0.1:8000').replace(/\/$/,'');
-let cloudUser=null,cloudProjects=[],authMode='login';
-function getToken(){return sessionStorage.getItem('campusbeeToken')}
-async function cloudApi(path,options={}){const headers={'Content-Type':'application/json',...(options.headers||{})},token=getToken();if(token)headers.Authorization=`Bearer ${token}`;let response;try{response=await fetch(`${API_BASE}${path}`,{...options,headers})}catch(e){throw new Error(`无法连接账户服务：${API_BASE}`)}let body={};try{body=await response.json()}catch{}if(!response.ok){const err=new Error(body.detail||`请求失败 (${response.status})`);err.status=response.status;throw err}return body}
-function setAuthMode(mode){authMode=mode;$('#accountTitle').textContent=mode==='login'?'账户登录':'创建账户';$('#authSubmit').textContent=mode==='login'?'登录':'注册并登录';$('#authModeSwitch').textContent=mode==='login'?'创建新账户':'已有账户，去登录';$('#authPassword').autocomplete=mode==='login'?'current-password':'new-password'}
-function showAccountState(){const signed=Boolean(cloudUser);$('#authForm').hidden=signed;$('#cloudSection').hidden=!signed;$('#accountBtn').textContent=signed?`${cloudUser.username} · 云端项目`:'登录 / 云端项目';if(signed)$('#signedInName').textContent=cloudUser.username}
-async function restoreCloudSession(){if(!getToken())return;try{cloudUser=await cloudApi('/api/auth/me');showAccountState()}catch(err){if(err.status===401){sessionStorage.removeItem('campusbeeToken');cloudUser=null}showAccountState()}}
-async function refreshCloudProjects(){if(!cloudUser)return;const selected=$('#cloudProjectSelect').value;cloudProjects=await cloudApi('/api/projects');const menu=$('#cloudProjectSelect');menu.innerHTML='<option value="">新建云端项目…</option>';for(const project of cloudProjects){const option=document.createElement('option');option.value=project.id;option.textContent=project.name;menu.append(option)}if(cloudProjects.some(p=>p.id===selected))menu.value=selected;else menu.value='';if(menu.value)$('#cloudProjectName').value=cloudProjects.find(p=>p.id===menu.value).name;else $('#cloudProjectName').value='我的校园选址方案'}
 function projectSnapshot() {
-  return {
+  if(drawingArea && areaPoints.length)throw new Error('请先完成或取消禁建区绘制。');
+  if(JSON.stringify(parseAreas())!==JSON.stringify(areas))throw new Error('请先应用区域 JSON。');
+  return CampusSnapshot.validate({
     schemaVersion: 5, demands, areas, constraintsEnabled: $('#useConstraints').checked,
     settings: settings(), sources, lastRun
-  };
+  });
 }
 
 function restoreProject(data) {
-  if (!Array.isArray(data?.demands) || !Array.isArray(data.areas?.allowed)
-      || !Array.isArray(data.areas?.forbidden)) throw new Error('云端项目数据格式不正确');
+  CampusSnapshot.validate(data);
   clearRun(data.lastRun ? '已载入项目设置，请重新运行四种方案' : '已载入项目，可开始计算');
   resetDrawing();
   demands = structuredClone(data.demands);
@@ -679,21 +675,25 @@ function restoreProject(data) {
     const current = settings();
     if (['stationCount','foodCount','cycles','limit','scale'].some(id => run[id] !== current[id])) return;
     const points = Array.isArray(data.sources) ? data.sources.filter(s =>
-      Array.isArray(s?.p) && s.p.length === 2*current.stationCount && s.p.every(Number.isFinite)) : [];
+      Array.isArray(s?.p) && s.p.length === 2*current.stationCount && s.p.every(n=>Number.isFinite(n)&&Math.abs(n)<=10)) : [];
     if (JSON.stringify(run.planning??null)!==JSON.stringify(current.planning)
         || JSON.stringify(run.demands)!==JSON.stringify(demands)) return;
     if(JSON.stringify(run.areas)!==JSON.stringify(areas) || run.constraintsEnabled!==$('#useConstraints').checked)return;
     for (const r of run.results) {
-      r.metrics=CampusBeeABC.evaluateLayout({...current,demands,areas,constraintsEnabled:run.constraintsEnabled},r.p);
+      try {
+        r.metrics=CampusBeeABC.evaluateLayout({...current,demands,areas,constraintsEnabled:run.constraintsEnabled},r.p);
+      } catch { return }
       if (Math.abs(r.metrics.score-r.value)>1e-7) return;
     }
     if (run.recommendation) {
       const {selected,options}=run.recommendation;
       if (!current.planning || selected!==current.stationCount || !Array.isArray(options) || options.length!==8
-        || !options.every((r,i)=>r?.k===i+1 && (r.feasible ?
+        || !options.every((r,i)=>r?.k===i+1 && typeof r.feasible==='boolean' && (r.feasible ?
           [r.score,r.average,r.farthest,r.imbalance,r.cost,r.saved??0].every(Number.isFinite)
           : Number.isFinite(r.shortage)||Number.isInteger(r.sites))) || !options[selected-1].feasible) run.recommendation=null;
     }
+    if(data.schemaVersion<5)run.map=mapSettings();
+    run.seedInput=String(run.seedInput??current.seed);
     renderResults(run,points);
   }
 }
@@ -710,11 +710,6 @@ function resetDrawing() {
   $('#mapTip').textContent = defaultTip;
 }
 
-async function handleAuthSubmit(e){e.preventDefault();const username=$('#authUsername').value.trim(),password=$('#authPassword').value;try{const result=await cloudApi(authMode==='login'?'/api/auth/login':'/api/auth/register',{method:'POST',body:JSON.stringify({username,password})});sessionStorage.setItem('campusbeeToken',result.token);cloudUser=result.user;$('#cloudProjectSelect').innerHTML='<option value="">新建云端项目…</option>';$('#cloudProjectName').value='我的校园选址方案';showAccountState();await refreshCloudProjects();toast(authMode==='login'?'登录成功':'账户创建成功');$('#authPassword').value=''}catch(err){toast(err.message)}}
-async function saveCloudProject(){if(!cloudUser){$('#accountDialog').hidden=false;return toast('请先登录账户')}const name=$('#cloudProjectName').value.trim();if(!name)return toast('请填写项目名称');const selected=$('#cloudProjectSelect').value;try{const payload={name,data:projectSnapshot()};const saved=await cloudApi(selected?`/api/projects/${selected}`:'/api/projects',{method:selected?'PUT':'POST',body:JSON.stringify(payload)});await refreshCloudProjects();$('#cloudProjectSelect').value=saved.id;$('#cloudProjectName').value=saved.name;toast('项目已保存到云端')}catch(err){toast(err.message)}}
-async function loadCloudProject(){const id=$('#cloudProjectSelect').value;if(!id)return toast('请先选择一个云端项目');try{const project=await cloudApi(`/api/projects/${id}`);restoreProject(project.data);$('#cloudProjectName').value=project.name;toast(`已打开项目：${project.name}`)}catch(err){toast(err.message)}}
-async function deleteCloudProject(){const id=$('#cloudProjectSelect').value;if(!id)return toast('请先选择一个云端项目');if(!confirm('删除后无法恢复这个云端项目，确定继续吗？'))return;try{await cloudApi(`/api/projects/${id}`,{method:'DELETE'});$('#cloudProjectName').value='我的校园选址方案';await refreshCloudProjects();toast('云端项目已删除')}catch(err){toast(err.message)}}
-async function logoutCloud(){try{await cloudApi('/api/auth/logout',{method:'POST'})}catch{}sessionStorage.removeItem('campusbeeToken');cloudUser=null;cloudProjects=[];showAccountState();$('#cloudProjectSelect').innerHTML='<option value="">选择项目</option>';$('#cloudProjectName').value='我的校园选址方案';toast('已退出登录；当前页面数据保留在工作区')}
 function addDemand(x=0,y=0,name=null,parcels=50){demands.push({name:name||`新需求点${demands.length+1}`,x:+x.toFixed(2),y:+y.toFixed(2),parcels:+parcels});invalidateResults();renderTable()}
 $('#demandBody').addEventListener('input',e=>{const tr=e.target.closest('tr');if(!tr)return;const d=demands[+tr.dataset.i],k=e.target.dataset.k;if(!d||!k)return;d[k]=k==='name'?e.target.value:+e.target.value;$('#demandCount').textContent=`${demands.length} 个需求点 · ${demands.reduce((a,v)=>a+(+v.parcels||0),0).toLocaleString()} 件/日`;invalidateResults();drawMap()});
 $('#demandBody').addEventListener('click',e=>{const b=e.target.closest('[data-remove]');if(b){demands.splice(+b.dataset.remove,1);invalidateResults();renderTable()}});
@@ -723,7 +718,7 @@ $('#addDemandBtn').addEventListener('click',()=>addDemand());$('#restoreDemand')
   setPolicy(defaultPolicy);useMap(kind,true);
   toast('已恢复当前底图的默认设置');
 });
-$('#csvInput').addEventListener('change',async e=>{const f=e.target.files[0];if(!f)return;try{demands=parseCSV(await f.text());invalidateResults();renderTable();toast(`已导入 ${demands.length} 个需求点`)}catch(err){toast(err.message)}e.target.value=''});
+$('#csvInput').addEventListener('change',async e=>{const f=e.target.files[0];if(!f)return;const scope=CampusProjects.workspaceId();try{const rows=parseCSV(await f.text());if(scope!==CampusProjects.workspaceId())return toast('工作台已变化，请重新导入');demands=rows;invalidateResults();renderTable();toast(`已导入 ${demands.length} 个需求点`)}catch(err){toast(err.message)}e.target.value=''});
 $('#downloadTemplate').addEventListener('click',()=>{
   const sample=kind==='yaohu'?yaohu.demands:DEFAULT_DEMAND.slice(0,2);
   const rows=sample.map(p=>[p.name,p.x,p.y,p.parcels].join(','));
@@ -745,20 +740,9 @@ $('#btnStop').addEventListener('click', () => clearRun('已停止计算，可重
 $('#placeModeBtn').addEventListener('click',()=>{endRuler();adding=!adding;drawingArea=false;areaPoints=[];$('#finishAreaBtn').disabled=true;$('#cancelAreaBtn').hidden=true;$('#placeModeBtn').textContent=adding?'✓ 点击地图放置':'＋ 地图选址';$('#placeModeBtn').classList.toggle('button-primary',adding);$('#mapTip').textContent=adding?'点击地图放置所选地点；名称和日件量可在下方表格修改':defaultTip;drawMap()});
 $('#drawForbiddenBtn').addEventListener('click',()=>{endRuler();drawingArea=true;adding=false;areaPoints=[];areaPointer=null;$('#placeModeBtn').classList.remove('button-primary');$('#placeModeBtn').textContent='＋ 地图选址';$('#finishAreaBtn').disabled=true;$('#cancelAreaBtn').hidden=false;$('#mapTip').textContent='绘制模式：逐点点击地图边界，至少 3 个点后点击“完成绘制”。';drawMap()});
 $('#finishAreaBtn').addEventListener('click',()=>{if(areaPoints.length<3)return toast('禁建区至少需要 3 个边界点');areas.forbidden.push({name:`自定义禁建区 ${areas.forbidden.length+1}`,polygon:areaPoints.map(p=>[...p])});drawingArea=false;areaPoints=[];areaPointer=null;$('#finishAreaBtn').disabled=true;$('#cancelAreaBtn').hidden=true;invalidateResults();syncAreasUI();$('#mapTip').textContent=defaultTip;toast('禁建区已添加，可在左侧列表修改名称或删除')});
-$('#cancelAreaBtn').addEventListener('click',()=>{drawingArea=false;areaPoints=[];areaPointer=null;$('#finishAreaBtn').disabled=true;$('#cancelAreaBtn').hidden=true;$('#mapTip').textContent=defaultTip;drawMap()});
+$('#cancelAreaBtn').addEventListener('click',()=>{CampusProjects.changed();drawingArea=false;areaPoints=[];areaPointer=null;$('#finishAreaBtn').disabled=true;$('#cancelAreaBtn').hidden=true;$('#mapTip').textContent=defaultTip;drawMap()});
 $('#forbiddenList').addEventListener('change',e=>{const i=+e.target.dataset.areaName;if(!Number.isInteger(i)||!areas.forbidden[i])return;areas.forbidden[i].name=e.target.value.trim()||`禁建区 ${i+1}`;invalidateResults();syncAreasUI()});
 $('#forbiddenList').addEventListener('click',e=>{const b=e.target.closest('[data-area-remove]');if(!b)return;areas.forbidden.splice(+b.dataset.areaRemove,1);invalidateResults();syncAreasUI();toast('禁建区已删除')});
-$('#accountBtn').addEventListener('click',async()=>{$('#accountDialog').hidden=false;if(getToken()&&!cloudUser)await restoreCloudSession();if(cloudUser)try{await refreshCloudProjects()}catch(err){toast(err.message)}});
-$('#closeAccountDialog').addEventListener('click',()=>$('#accountDialog').hidden=true);
-$('#accountDialog').addEventListener('click',e=>{if(e.target===$('#accountDialog'))$('#accountDialog').hidden=true});
-$('#authForm').addEventListener('submit',handleAuthSubmit);
-$('#authModeSwitch').addEventListener('click',()=>setAuthMode(authMode==='login'?'register':'login'));
-$('#saveCloudProject').addEventListener('click',saveCloudProject);
-$('#refreshCloudProjects').addEventListener('click',async()=>{try{await refreshCloudProjects();toast('项目列表已刷新')}catch(err){toast(err.message)}});
-$('#cloudProjectSelect').addEventListener('change',()=>{const p=cloudProjects.find(x=>x.id===$('#cloudProjectSelect').value);if(p)$('#cloudProjectName').value=p.name});
-$('#loadCloudProject').addEventListener('click',loadCloudProject);
-$('#deleteCloudProject').addEventListener('click',deleteCloudProject);
-$('#logoutBtn').addEventListener('click',logoutCloud);
 function position(event) {
   const r=canvas.getBoundingClientRect(), x=event.clientX-r.left,y=event.clientY-r.top;
   const view=CampusMap.frame(r.width,r.height,kind,zoom,center);
@@ -843,6 +827,7 @@ $('#mapKind').onchange=e=>useMap(e.target.value);
 $('#distanceMode').onchange=()=>{updateAtlas();invalidateResults();drawMap()};
 $('#imageBtn').onclick=()=>$('#imageFile').click();
 $('#imageFile').onchange=async e=>{
+  const scope=CampusProjects.workspaceId();
   const file=e.target.files[0]; e.target.value='';
   if(!file)return;
   if(!['image/jpeg','image/png','image/webp'].includes(file.type) || file.size>16*1024*1024)
@@ -850,6 +835,7 @@ $('#imageFile').onchange=async e=>{
   const url=URL.createObjectURL(file);
   try {
     const image=new Image();image.src=url;await image.decode();
+    if(scope!==CampusProjects.workspaceId())return toast('工作台已变化，请重新导入底图。');
     if(image.naturalWidth*image.naturalHeight>36000000)throw new Error();
     const draft=kind==='image'?{areas}:drafts.get('image');
     if(photo && draft && JSON.stringify(draft.areas.allowed)===JSON.stringify(imageBounds(photo))) {
@@ -883,8 +869,25 @@ $('#useRuler').onclick=()=>{
   $('#scale').value=value;endRuler();syncConfig();invalidateResults();drawMap();
   toast('比例尺已更新，请重新运行选址');
 };
-$('#clearBeeBtn').addEventListener('click',()=>{sources=[];drawMap();toast('已清除地图上的蜜源点')});$('#reportBtn').addEventListener('click',exportReport);$('#exportCsv').addEventListener('click',exportCSV);$('#exportJson').addEventListener('click',exportJSON);
+$('#clearBeeBtn').addEventListener('click',()=>{sources=[];CampusProjects.changed();drawMap();toast('已清除地图上的蜜源点')});$('#reportBtn').addEventListener('click',exportReport);$('#exportCsv').addEventListener('click',exportCSV);$('#exportJson').addEventListener('click',exportJSON);
 window.addEventListener('resize',()=>{drawMap();drawChart();CampusMap.preview($('#atlasThumb'))});
-function init(){CampusMap.preview($('#atlasThumb'));useMap('yaohu',true);drawChart();setAuthMode('login');showAccountState();restoreCloudSession()}
+function blankProject() {
+  drafts.clear();photo=null;$('#showNames').checked=true;
+  $('#foodCount').value=24;$('#cycles').value=120;$('#limit').value=18;$('#seed').value='';
+  $('#placeParcels').value=50;$('#placeType').selectedIndex=0;
+  $('#knownLength').value=100;
+  setPolicy(defaultPolicy);useMap('yaohu',true);
+  for (const id of ['loadPanel','recommendation','mapSwitch','cycleReadout','comparisonNote','siteInfo'])
+    $('#'+id).replaceChildren();
+}
+
+function init(){
+  CampusMap.preview($('#atlasThumb'));
+  useMap('yaohu',true);drawChart();
+  CampusProjects.mount({
+    snapshot:projectSnapshot, restore:restoreProject, reset:blankProject,
+    running:()=>!!runningJob, toast, download
+  });
+}
 init();
 })();

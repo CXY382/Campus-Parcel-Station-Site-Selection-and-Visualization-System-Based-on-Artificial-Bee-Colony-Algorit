@@ -1,0 +1,83 @@
+/* 项目状态条与项目中心 */
+.strip-actions button,.project-ops button,.version-row button,#projectTabs button {border:0}
+#accountDialog button:focus-visible,.strip-actions button:focus-visible{outline:2px solid var(--green);outline-offset:2px}
+.project-strip,.project-caption,.strip-actions,.project-head,.project-line,
+.project-user,.editor-actions,.library-tools,.project-row,.service-state,.project-ops,.version-row {
+  display:flex;align-items:center;gap:12px;
+}
+.project-strip,.project-head,.project-line,.project-user,.project-row,.version-row {justify-content:space-between}
+.project-strip {margin-bottom:16px;padding:14px 20px;background:#e7f2ec;border:1px solid #d4e7dc;border-radius:14px}
+.project-caption {min-width:0;color:#155c4a}
+.project-caption svg,.strip-actions {flex:none}
+.project-caption div {min-width:0}
+.project-caption strong,.project-caption span {display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.project-caption strong {font-size:16px}
+.project-caption span {font-size:13px;color:#4d7268;margin-top:3px}
+.project-caption .warning,#projectNotice.warning,.service-state .warning {color:#a34328}
+.strip-actions button,.project-ops button,.version-row button {padding:9px;border-radius:8px;background:transparent;color:var(--green-dark);font-size:14px;font-weight:600}
+.strip-actions .strip-save {background:#fff;padding:10px 16px;border:1px solid #cfe2d6}
+.strip-actions button:hover,.project-ops button:hover,.version-row button:hover {background:#d6e9e0}
+body:has(#accountDialog[open]) {overflow:hidden}
+#accountDialog {
+  box-sizing:border-box;width:min(600px,calc(100% - 28px));max-width:none;max-height:90dvh;
+  color:var(--ink);background:white;box-shadow:0 25px 80px #0f302844;
+  border:1px solid var(--line);border-radius:20px;margin:auto;padding:24px 26px;
+  overflow:auto;overscroll-behavior:contain;font:15px/1.55 var(--sans);
+}
+#accountDialog:has(#cloudSection[hidden]) {width:min(456px,calc(100% - 28px))}
+#accountDialog::backdrop {background:#112e28a6;backdrop-filter:blur(3px)}
+#accountDialog h2 {font-size:24px;line-height:1.4;margin:4px 0 0}
+#accountDialog .eyebrow {font-size:11px;letter-spacing:1.5px}
+#accountDialog .button {font-size:14px;padding:11px 16px;min-height:42px;line-height:1.45}
+#accountDialog .text-button {font-size:14px;line-height:1.6;padding:4px 0}
+#accountDialog input {
+  display:block;width:100%;min-width:0;max-width:100%;font-size:15px;line-height:1.5;
+  padding:10px 12px;border:1px solid #ceddd5;border-radius:9px;background:white;color:var(--ink);
+}
+#accountDialog input:focus {outline:2px solid #9bcebb;outline-offset:1px}
+#accountDialog .auth-form label,#accountDialog .project-line {font-size:14px;color:#405d55;font-weight:600}
+#accountDialog[aria-busy=true] #projectContent {opacity:.68}
+.project-hint {font-size:14px;color:#556e67;line-height:1.7;margin:14px 0}
+.project-hint.local-note {font-size:13px;margin-bottom:0}
+.project-hint a {color:var(--green-dark);text-decoration:underline}
+#projectNotice {position:sticky;top:0;z-index:2;margin:12px 0;padding:10px 12px;border-radius:8px;font-size:14px;background:#eaf5ee;color:#156b50;overflow-wrap:anywhere}
+#projectNotice.warning {background:#fff0e9}
+.project-user {margin:8px 0 12px;overflow-wrap:anywhere;color:#536761}
+.project-user button,.library-tools button {flex:none}
+#projectTabs {display:flex;gap:22px;margin-bottom:18px;border-bottom:1px solid var(--line)}
+#projectTabs button {background:transparent;padding:10px 0;border-bottom:3px solid transparent;font-size:15px;color:#60726a}
+#projectTabs button[aria-pressed=true] {color:var(--green-dark);font-weight:700;border-color:var(--green)}
+.project-editor {padding:16px;border-radius:12px;background:#eef6f1}
+#cloudState {font-weight:400;font-size:13px;color:var(--green-dark)}
+#cloudProjectName {margin:8px 0 12px}
+.editor-actions {flex-wrap:wrap;gap:8px}
+.editor-actions .text-button {margin-left:auto}
+.library-tools {margin:18px 0 8px}
+.project-entry {padding:13px 0;border-bottom:1px solid var(--line)}
+.project-entry:last-child {border:0}
+.project-row strong,.project-row small {display:block;overflow-wrap:anywhere}
+.project-row strong {font-size:15px}
+.project-row small,.version-row span {color:#5c7169;font-size:13px;margin-top:4px}
+.project-ops {gap:4px;flex:none}
+.project-ops .trash-action {color:#a64b35}
+.project-ops button,.version-row button {padding:7px 8px;font-size:13px;white-space:nowrap}
+.project-ops .open-action {background:var(--mint)}
+.history-list {background:#f5f8f5;padding:8px 12px;border-radius:9px;margin-top:10px}
+.history-list p {font-size:13px;margin:4px 0;color:#52675f}
+.version-row {border-top:1px solid #dfe9e3;overflow-wrap:anywhere;padding:6px 0}
+#logoutOthers {margin-top:14px}
+.service-state {flex-wrap:wrap;border-top:1px solid var(--line);margin-top:16px;padding-top:12px;font-size:13px;color:#59726a;justify-content:space-between}
+.service-state span:before {content:"";display:inline-block;margin:0 8px 2px 0;width:7px;height:7px;border-radius:50%;background:currentColor}
+@media(max-width:680px) {
+  .project-strip {align-items:stretch;flex-direction:column;padding:14px}
+  .strip-actions {gap:4px;justify-content:space-between}
+  .strip-actions button,.strip-actions .strip-save {font-size:13px;padding:10px 7px}
+  #accountDialog {padding:18px 16px}
+  #accountDialog input {font-size:16px}
+  #accountDialog .button {font-size:14px;padding:10px 12px}
+  .project-editor {padding:12px}
+  .editor-actions .text-button {margin-left:0}
+  .project-row {flex-direction:column;gap:8px;align-items:flex-start}
+  .project-ops {flex-wrap:wrap}
+  #projectTabs {gap:18px}
+}

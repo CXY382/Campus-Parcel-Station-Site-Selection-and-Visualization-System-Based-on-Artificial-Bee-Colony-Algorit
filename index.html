@@ -1,17 +1,18 @@
 <!doctype html>
-<html lang="zh-CN">
+<html lang="zh-CN" data-api="auto">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#f5f7f3">
   <title>CampusBee · 校园驿站选址与决策支持</title>
   <link rel="stylesheet" href="style.css?v=yaohu-1">
+  <link rel="stylesheet" href="projects.css?v=3">
 </head>
 <body>
   <header class="topbar">
     <a class="brand" href="#top"><span class="brand-mark">C</span><span>CampusBee<small>校园快递驿站选址优化系统</small></span></a>
     <nav><a href="#workspace">选址工作台</a><a href="#demand">需求数据</a><a href="#method">模型说明</a></nav>
-    <div class="topbar-actions"><button class="button button-outline" id="accountBtn">登录 / 云端项目</button><button class="button button-outline" id="reportBtn">导出实验报告</button></div>
+    <div class="topbar-actions"><button class="button button-outline" id="accountBtn">项目中心</button><button class="button button-outline" id="reportBtn">导出实验报告</button></div>
   </header>
 
   <main id="top">
@@ -27,6 +28,18 @@
 
     <section class="workspace" id="workspace">
       <div class="section-title"><div><div class="eyebrow">01 / OPTIMIZE</div><h2>选址工作台</h2></div><p>可以先推荐站数，也可以在优化设置中指定站数，比较四种选址方案。</p></div>
+      <section class="project-strip" aria-label="当前项目">
+        <div class="project-caption">
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M3 7V5a1 1 0 0 1 1-1h5l2 3h9a1 1 0 0 1 1 1v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7h18"/></svg>
+          <div><strong id="projectLabel">瑶湖校区选址方案</strong><span id="draftStatus" role="status">访客工作台</span></div>
+        </div>
+        <div class="strip-actions">
+          <button id="backupFile">导出项目</button>
+          <button id="openFile">导入项目</button>
+          <input id="projectFile" type="file" accept=".json,application/json" hidden>
+          <button id="quickSave" class="strip-save">保存到云端</button>
+        </div>
+      </section>
       <section class="panel policy" aria-labelledby="policyHeading">
         <div class="policy-top">
           <div><h3 id="policyHeading">规划目标</h3><p id="policyHint">按权重分配重要性，系统自动折算为百分比。</p></div>
@@ -163,33 +176,69 @@
 
   <footer><span>CampusBee · 人工蜂群校园选址优化系统</span><span>独立实现 · 可复现实验 · 数据可导出</span></footer>
   <div class="toast" id="toast"></div>
-  <div class="dialog-backdrop" id="accountDialog" hidden>
-    <section class="account-dialog" role="dialog" aria-modal="true" aria-labelledby="accountTitle">
-      <div class="panel-heading"><div><div class="eyebrow">CLOUD WORKSPACE</div><h2 id="accountTitle">账户与云端项目</h2></div><button class="icon-button" id="closeAccountDialog" aria-label="关闭">×</button></div>
-      <p class="hint">登录后可在不同设备间保存和读取校园选址项目。</p>
-      <form id="authForm" class="auth-form">
-        <label>账号<input id="authUsername" autocomplete="username" minlength="3" maxlength="32" required placeholder="3–32 位字母、数字、下划线或连字符"></label>
-        <label>密码<input id="authPassword" type="password" autocomplete="current-password" minlength="10" maxlength="128" required placeholder="至少 10 位"></label>
-        <button class="button button-primary full" id="authSubmit">登录</button>
-        <button class="text-button" id="authModeSwitch" type="button">创建新账户</button>
-      </form>
-      <section id="cloudSection" class="cloud-section" hidden>
-        <div class="signed-in">已登录：<strong id="signedInName"></strong><button class="text-button" id="logoutBtn">退出</button></div>
-        <p class="cloud-instruction">列表只显示当前账户的项目。选择项目并点“打开项目”，才会将它加载到当前地图；切换账户不会自动替换当前工作区。</p>
-        <label class="cloud-label">项目名称<input id="cloudProjectName" maxlength="80" value="我的校园选址方案"></label>
-        <button class="button button-primary full" id="saveCloudProject">保存当前项目到云端</button>
-        <div class="cloud-list-heading"><strong>我的云端项目</strong><button class="text-button" id="refreshCloudProjects">刷新</button></div>
-        <select id="cloudProjectSelect" aria-label="选择云端项目"><option value="">选择项目</option></select>
-        <div class="button-group"><button class="button button-outline" id="loadCloudProject">打开项目</button><button class="button button-soft" id="deleteCloudProject">删除项目</button></div>
+  <dialog id="accountDialog" aria-labelledby="accountTitle">
+    <div class="project-head">
+      <div><div class="eyebrow">CAMPUSBEE / PROJECTS</div><h2 id="accountTitle">项目中心</h2></div>
+      <button class="icon-button" id="closeAccountDialog" aria-label="关闭项目中心" type="button">×</button>
+    </div>
+    <div id="projectNotice" role="status" hidden></div>
+    <div id="projectContent">
+      <section id="visitorSection">
+        <p class="project-hint">登录后可将当前方案保存到云端，在连接同一服务的手机或电脑上继续编辑。</p>
+        <form id="authForm" class="auth-form">
+          <label>账号<input id="authUsername" autocomplete="username" minlength="3" maxlength="32" required placeholder="3–32 位字母、数字、下划线或连字符"></label>
+          <label>密码<input id="authPassword" type="password" autocomplete="current-password" minlength="10" maxlength="128" required placeholder="至少 10 位"></label>
+          <label id="confirmField" hidden>确认密码<input id="authConfirm" type="password" autocomplete="new-password" maxlength="128"></label>
+          <button class="button button-primary full" id="authSubmit">登录</button>
+          <button class="text-button" id="authModeSwitch" type="button">创建新账户</button>
+        </form>
+        <p class="project-hint local-note">暂时不登录也可以规划。访客草稿保存在此浏览器，共用设备请注意隐私。可在工作台导出项目文件。</p>
       </section>
-      <p class="api-note">开发版账户数据保存在本地运行的 SQLite 数据库中。正式发布前需部署 HTTPS 服务并配置安全策略。</p>
-    </section>
-  </div>
+      <section id="cloudSection" hidden>
+        <div class="project-user"><strong id="signedInName"></strong><button id="logoutBtn" class="text-button">退出登录</button></div>
+        <nav id="projectTabs" aria-label="项目中心导航">
+          <button data-page="projects" aria-pressed="true">我的项目</button>
+          <button data-page="trash" aria-pressed="false">回收站</button>
+          <button data-page="settings" aria-pressed="false">账户设置</button>
+        </nav>
+        <div id="library">
+          <form id="saveForm" class="project-editor">
+            <div class="project-line"><label for="cloudProjectName">当前工作台</label><span id="cloudState"></span></div>
+            <input id="cloudProjectName" required maxlength="80" placeholder="填写项目名称" aria-label="项目名称">
+            <div class="editor-actions">
+              <button class="button button-primary" id="saveCloudProject">保存到云端</button>
+              <button class="button button-outline" id="saveCopy" type="button">另存为新项目</button>
+              <button class="text-button" type="button" id="newProject">新建方案</button>
+            </div>
+          </form>
+          <p class="project-hint" id="trashHint" hidden>移入回收站的项目会保留内容和历史版本。恢复后可在「我的项目」打开。</p>
+          <div class="library-tools">
+            <input id="searchProjects" type="search" placeholder="按名称查找项目" aria-label="查找项目">
+            <button class="text-button" id="refreshCloudProjects">刷新</button>
+          </div>
+          <div id="projectList"></div>
+        </div>
+        <section id="accountSettings" hidden>
+          <form class="auth-form" id="passwordForm">
+            <label>当前密码<input type="password" autocomplete="current-password" required id="oldPassword" minlength="10" maxlength="128"></label>
+            <label>新密码<input type="password" autocomplete="new-password" id="newPassword" required minlength="10" maxlength="128" placeholder="至少 10 位"></label>
+            <label>确认新密码<input type="password" autocomplete="new-password" id="repeatPassword" required minlength="10" maxlength="128"></label>
+            <button class="button button-primary">修改密码并退出其他设备</button>
+          </form>
+          <button class="text-button" id="logoutOthers">仅退出其他登录会话</button>
+        </section>
+      </section>
+    </div>
+    <div class="service-state"><span id="serviceStatus">检查项目服务</span><button class="text-button" id="checkService">重新检测</button></div>
+    <p class="project-hint" id="serviceHelp" hidden>可在项目根目录运行 <code>python start.py</code>，再打开 <a href="http://127.0.0.1:8000/" target="_blank" rel="noopener">本机工作台</a>。跨设备需连接同一台已部署的服务器。</p>
+  </dialog>
   <script src="data/yaohu.js"></script>
   <script src="core/walking.js"></script>
   <script src="core/campus-map.js"></script>
   <script src="core/abc.js?v=yaohu-1"></script>
   <script src="core/abc-client.js?v=yaohu-1"></script>
-  <script src="app.js?v=yaohu-1"></script>
+  <script src="core/snapshot.js?v=3"></script>
+  <script src="core/projects.js?v=3"></script>
+  <script src="app.js?v=projects-3"></script>
 </body>
 </html>
