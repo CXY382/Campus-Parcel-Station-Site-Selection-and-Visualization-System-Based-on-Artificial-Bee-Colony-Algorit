@@ -47,7 +47,8 @@ def draw(campus: Campus, results: list[Result], output: Path, show: bool = True)
         fig.text(.056, .897, caption, color=MUTED, size=11, parse_math=False)
         fig.text(.946, .94, f"GABC    {primary.distance:.2f} m", ha="right", size=20,
                  weight="bold", color=PURPLE)
-        fig.text(.946, .897, "需求加权平均直线距离" if zh else "Demand-weighted mean distance",
+        metric = "加权平均步行距离（估算）" if campus.network and campus.network.walk else "需求加权平均直线距离"
+        fig.text(.946, .897, metric if zh else "Demand-weighted mean distance",
                  color=MUTED, ha="right", size=11)
         fig.add_artist(Line2D([.055, .946], [.866, .866], transform=fig.transFigure, color=GRID))
         map_axes = fig.add_axes([.056, .164, .449, .616])
@@ -55,10 +56,11 @@ def draw(campus: Campus, results: list[Result], output: Path, show: bool = True)
         curve_axes = fig.add_axes([.604, .147, .343, .28])
         draw_map(map_axes, campus, primary, zh)
         draw_distances(bar_axes, results, zh)
-        draw_curves(curve_axes, results, zh)
-        fig.text(.056, .03, (f"示意平面    /    1 单位 = {campus.scale:g} 米    /    虚线连接服务驿站"
-                              if zh else f"Model coordinates    /    {campus.scale:g} m per unit    /    Assigned station links"),
-                 size=9, color=MUTED)
+        draw_curves(curve_axes, results, zh, campus.planning is not None)
+        source = (f"示意平面    /    每单位 {campus.scale:g} 米" if zh else f"Model coordinates    /    {campus.scale:g} m per unit")
+        if campus.network:
+            source = ("江西师范大学瑶湖校区" if zh else "JXNU Yaohu") + "   © OpenStreetMap contributors  ·  openstreetmap.org/copyright"
+        fig.text(.056, .03, source, size=9, color=MUTED)
         fig.text(.946, .03, ("第 0 轮为初始种群，贪心增站只比较最终布局。" if zh else
                               "Iteration 0 is the initial population. Greedy has no iteration curve."),
                  size=9, color=MUTED, ha="right")
@@ -80,28 +82,61 @@ def draw_map(ax, campus: Campus, main: Result, zh: bool):
     ax.set_axisbelow(True)
     if campus.allowed:
         ax.add_patch(Polygon(campus.allowed, facecolor="#eaf5ef", edgecolor="#6cab8e", zorder=0))
+    if campus.network:
+        from matplotlib.collections import LineCollection
+        data = campus.network.data
+        ax.grid(False)
+        for group, color in (("water", "#9edbec"), ("buildings", "#c0cfc9"), ("pitches", "#a7d7b8")):
+            for coords in data[group]:
+                ax.add_patch(Polygon(coords, facecolor=color, edgecolor="none", zorder=.2))
+        lines = [[data["nodes"][i], data["nodes"][j]] for i, j, _ in data["edges"]]
+        ax.add_collection(LineCollection(lines, colors="#b3cbba", linewidths=.68, zorder=.5))
     for zone in campus.forbidden:
         ax.add_patch(Polygon(zone, facecolor="#f8e1db", edgecolor="#d78271", hatch="//", lw=1))
     points = stations(main.layout)
+    # 在排版时使用点作单位，为每个地点与候选站留出空间。
+    unit = min(ax.get_position().width * ax.figure.get_figwidth(),
+               ax.get_position().height * ax.figure.get_figheight()) * 72 / 20
+    boxes = [(x*unit, y*unit, 8, 8) for x, y in points]
+    boxes.extend((q.x*unit, q.y*unit, 10, 10) for q in campus.demands)
+
+    def label_offset(x, y, text, station=False):
+        half = sum(4.7 if ord(c)>127 else 2.7 for c in text)
+        offsets = [(0, 16), (0, -16), (half+12, 0), (-half-12, 0)]
+        if not station:
+            offsets = offsets[2:] + offsets[:2]
+        for dx, dy in offsets + [(0, 26), (0, -26), (half+10, 14), (-half-10, 14)]:
+            u, v = x*unit+dx, y*unit+dy
+            if abs(u)+half > 10*unit or abs(v)+6 > 10*unit:
+                continue
+            if all(abs(u-a)>=half+r+1 or abs(v-b)>=h+5 for a,b,r,h in boxes):
+                boxes.append((u, v, half, 6))
+                return dx, dy
+        return offsets[0]
+
+    site_labels = [label_offset(x, y, f"S{i}", True) for i,(x,y) in enumerate(points,1)]
     peak_demand = max(q.parcels for q in campus.demands)
     links = [[] for _ in campus.demands]
     if main.metrics:
         for route in main.metrics["routes"]:
-            links[route["demand"]].append(points[route["station"]])
+            links[route["demand"]].append(route.get("path") or [points[route["station"]]])
     for i, d in enumerate(campus.demands):
-        for x, y in links[i] or [min(points, key=lambda p: math.hypot(d.x-p[0], d.y-p[1]))]:
-            ax.plot([x, d.x], [y, d.y], color=GREEN, lw=1.1, linestyle=(0, (4, 4)), alpha=.65, zorder=2)
+        paths = links[i] or [[min(points, key=lambda p: math.hypot(d.x-p[0], d.y-p[1]))]]
+        for path in paths:
+            ax.plot([d.x, path[0][0]], [d.y, path[0][1]], color=PURPLE, lw=1.1, linestyle="--", alpha=.75, zorder=2)
+            if len(path) > 1:
+                ax.plot(*zip(*path), color=PURPLE, lw=1.5, zorder=2)
         area = 55 + 240 * d.parcels / peak_demand
         ax.scatter(d.x, d.y, s=area, c=ORANGE, edgecolors="white", lw=1.5, zorder=3)
         if len(campus.demands) <= 18:
-            right = d.x < 4
             name = d.name if zh else f"D{i+1}"
-            ax.annotate(f"{name}  {d.parcels:g}", (d.x, d.y), textcoords="offset points",
-                        xytext=(12 if right else -12, 0), ha="left" if right else "right",
+            text = f"{name}  {d.parcels:g}"
+            ax.annotate(text, (d.x, d.y), textcoords="offset points",
+                        xytext=label_offset(d.x, d.y, text), ha="center",
                         va="center", fontsize=9, zorder=5, parse_math=False)
     for i, (x, y) in enumerate(points, 1):
         ax.scatter(x, y, s=130, color=PURPLE, edgecolors="white", linewidth=1.6, zorder=6)
-        ax.annotate(f"S{i}", (x, y), xytext=(0, 12 if y < 8.5 else -21), ha="center",
+        ax.annotate(f"S{i}", (x, y), xytext=site_labels[i-1], ha="center", va="center",
                     textcoords="offset points", weight="bold", color=PURPLE, size=10, zorder=7)
     legends = [
         Line2D([], [], marker="o", color=ORANGE, ls="", label="需求点及日件量" if zh else "Daily demand"),
@@ -130,9 +165,9 @@ def draw_distances(ax, results: list[Result], zh: bool):
         ax.text(value + maximum * .025, i, f"{value:.2f}", va="center", size=11, weight="bold")
 
 
-def draw_curves(ax, results: list[Result], zh: bool):
+def draw_curves(ax, results: list[Result], zh: bool, planning: bool):
     title = "各轮历史最短距离（米）" if zh else "Best distance so far (m)"
-    if results[0].metrics:
+    if planning:
         title = "各轮历史最低综合评分" if zh else "Best score so far"
     ax.set_title(title, loc="left",
                  size=14, pad=14, weight="bold", color=INK)
@@ -149,7 +184,7 @@ def draw_curves(ax, results: list[Result], zh: bool):
     ax.legend(frameon=False, ncol=3, loc="upper right", fontsize=9, columnspacing=1, handlelength=1.6)
     note = (f"第 {first} 轮起，GABC 与最终值的差距不超过 0.10 米" if zh else
             f"From iteration {first}, GABC stays within 0.10 m of its final value")
-    if main.metrics:
+    if planning:
         note = f"第 {first} 轮起，GABC 距最终值不超过 0.10 分" if zh else f"Within 0.10 points from iteration {first}"
     ax.text(.97, .63, note, transform=ax.transAxes, ha="right", color=PURPLE, fontsize=9,
             bbox=dict(boxstyle="round,pad=.48", facecolor="#f4f0fc", edgecolor="none", alpha=.96))

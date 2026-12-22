@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import math
 import time
+from .walking import RoadNetwork
 from dataclasses import dataclass
 
 Point = tuple[float, float]
@@ -73,7 +74,7 @@ class Demand:
 class Campus:
     """四种算法共享同一目标函数、边界、需求点和参数。"""
 
-    def __init__(self, config: dict):
+    def __init__(self, config: dict, *, scan=False):
         def integer(key: str, default: int, low: int, high: int) -> int:
             value = float(config.get(key, default))
             if not value.is_integer() or not low <= value <= high:
@@ -104,6 +105,7 @@ class Campus:
             self.demands.append(Demand(name, coordinate(row["x"]), coordinate(row["y"]), weight))
             self.total += weight
 
+        self.capacity = self.unit_cost = 0
         self.planning = config.get("planning")
         if self.planning is not None:
             plan = self.planning
@@ -135,12 +137,21 @@ class Campus:
         else:
             self.lower, self.upper, self.center = (-10., -10.), (10., 10.), (0., 0.)
 
+        info = config.get("map") or {}
+        self.network = None
+        if info.get("kind") == "yaohu":
+            self.network = RoadNetwork(info, self)
+            if not scan and len(self.network.sites) < self.k:
+                raise ValueError("可用道路节点不足，请减少站数或放宽约束")
+        elif info.get("distance") == "walk":
+            raise ValueError("步行计算需要瑶湖校区路网")
+
     def objective(self, layout: Layout) -> float:
         """课程模式返回加权平均距离（米），规划模式返回综合评分。
 
         候选布局先通过可行性处理。贪心法在逐站构造时也使用此函数。
         """
-        if self.planning is not None:
+        if self.planning is not None or self.network:
             return self.evaluate_plan(layout, details=False)
         points = stations(layout)
         weighted = 0.0
@@ -162,11 +173,15 @@ class Campus:
         cap = 0 if k < self.k and k*self.capacity < self.total else self.capacity
         loads = [0.0] * k
         tasks, routes = [], []
+        ids = [self.network.by_point[p] for p in points] if self.network else None
         for i, d in enumerate(self.demands):
-            distances = []
-            for x, y in points:
-                dx, dy = d.x-x, d.y-y
-                distances.append(math.sqrt(dx*dx+dy*dy))
+            if ids is not None:
+                distances = [self.network.dist[i][j] for j in ids]
+            else:
+                distances = []
+                for x, y in points:
+                    dx, dy = d.x-x, d.y-y
+                    distances.append(math.sqrt(dx*dx+dy*dy))
             order = sorted(range(k), key=distances.__getitem__)
             gap = distances[order[1]] - distances[order[0]] if k > 1 else 0
             tasks.append((gap, i, order, distances))
@@ -184,6 +199,8 @@ class Campus:
                 farthest = max(farthest, distances[j])
                 if details:
                     routes.append(dict(demand=i, station=j, parcels=qty, distance=distances[j]*self.scale))
+                    if ids is not None:
+                        routes[-1]["path"] = self.network.path(i, ids[j])
                 remaining -= qty
                 if not remaining:
                     break
@@ -197,8 +214,10 @@ class Campus:
             deviation += abs(load - self.total/k)
         imbalance = deviation/(2*self.total)
         cost = k*self.unit_cost
-        a, b, c, e = self.weights
-        score = 100*(a*average/500+b*farthest/500+c*imbalance+e*cost/100)/(a+b+c+e)
+        score = average
+        if self.planning is not None:
+            a, b, c, e = self.weights
+            score = 100*(a*average/500+b*farthest/500+c*imbalance+e*cost/100)/(a+b+c+e)
         if not details:
             return score
         return dict(score=score, average=average, farthest=farthest, imbalance=imbalance,
@@ -213,6 +232,8 @@ class Campus:
 
     def point(self, rng: RandomStream, attempts: int = 12000) -> Point | None:
         """拒绝采样有次数上限，避免区域被完全封锁时陷入死循环。"""
+        if self.network:
+            return self.network.nodes[self.network.sites[rng.index(len(self.network.sites))]]
         for _ in range(attempts):
             x = self.lower[0] + rng.random() * (self.upper[0] - self.lower[0])
             y = self.lower[1] + rng.random() * (self.upper[1] - self.lower[1])
@@ -227,10 +248,12 @@ class Campus:
             if point is None:
                 return None
             layout.extend(point)
-        return layout
+        return self.network.snap(layout) if self.network else layout
 
     def repair(self, layout: Layout, rng: RandomStream) -> Layout | None:
         """越界时先截断。若站点不可行，就沿指向多边形顶点均值的线段寻找可行点。"""
+        if self.network:
+            return self.network.snap(layout)
         for j in range(0, len(layout), 2):
             x = min(self.upper[0], max(self.lower[0], layout[j]))
             y = min(self.upper[1], max(self.lower[1], layout[j+1]))

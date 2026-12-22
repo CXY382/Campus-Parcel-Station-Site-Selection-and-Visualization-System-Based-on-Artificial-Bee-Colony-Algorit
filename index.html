@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#f5f7f3">
   <title>CampusBee · 校园驿站选址与决策支持</title>
-  <link rel="stylesheet" href="style.css?v=planning-1">
+  <link rel="stylesheet" href="style.css?v=yaohu-1">
 </head>
 <body>
   <header class="topbar">
@@ -16,10 +16,13 @@
 
   <main id="top">
     <section class="hero">
-      <div class="eyebrow">CAMPUS LOGISTICS · SITE OPTIMIZATION</div>
+      <div class="eyebrow">CAMPUSBEE  /  YAOHU CAMPUS</div>
       <h1>把驿站放在<br><em>更方便的位置。</em></h1>
-      <p>按校内快递量和可建范围规划驿站。调整距离、负载与成本的权重，用全局最优引导人工蜂群算法（GABC）比较建几座站、分别建在哪儿。</p>
-      <div class="hero-tags"><span>多目标选址</span><span>容量分配</span><span>站数推荐</span></div>
+      <p>在江西师范大学瑶湖校区，沿着校园道路寻找合适的快递驿站。结合模拟件量、站点容量和建设费用，比较建几座站、分别建在哪儿。</p>
+      <div class="hero-tags"><a class="button button-primary" href="#campus">查看校园地图 ↓</a><a class="button button-soft" href="#workspace">设置规划目标</a></div>
+      <figure class="atlas-preview"><a href="#campus" aria-label="跳转到瑶湖校区地图"><canvas id="atlasThumb"></canvas></a>
+        <figcaption>瑶湖校区 · <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© OpenStreetMap contributors</a></figcaption>
+      </figure>
     </section>
 
     <section class="workspace" id="workspace">
@@ -67,7 +70,7 @@
           <label class="label-row" for="seed">随机种子 <span>留空则随机</span></label>
           <input id="seed" type="text" maxlength="64" placeholder="数字或文本种子" autocomplete="off">
           <label class="label-row" for="scale">每坐标单位距离 <output id="scaleOut">50 m</output></label>
-          <input id="scale" type="range" min="10" max="100" step="5" value="50">
+          <input id="scale" type="number" min="0.01" max="10000" step="any" value="80">
           <div class="form-note">用当前站数比较四种算法。地图坐标范围为 −10 至 10。</div>
           <button class="button button-primary run-button" id="runBtn">运行 GABC 与三种对照</button>
           <button class="button button-soft full" id="btnStop" type="button" hidden>停止搜索</button>
@@ -81,17 +84,32 @@
           <details class="advanced-constraints"><summary>高级设置：编辑区域 JSON</summary><textarea id="constraintJson" spellcheck="false" aria-label="区域约束 JSON"></textarea><button class="button button-outline full" id="applyConstraints">应用 JSON</button></details>
         </aside>
 
-        <section class="panel map-panel">
+        <section id="campus" class="panel map-panel">
           <div class="map-heading">
-            <div><h3>校园需求与候选驿站</h3><span id="mapSummary">等待运行</span></div>
+            <div><h3 id="mapTitle">江西师范大学 · 瑶湖校区</h3><span id="mapSummary">等待运行</span></div>
             <div class="legend">
               <span><i class="dot demand"></i>需求点</span><span><i class="dot bee"></i>GABC 蜜源</span>
               <span><i class="swatch allowed"></i>可选区域</span><span><i class="swatch forbidden"></i>禁建区域</span>
             </div>
           </div>
+          <div class="atlas-tools">
+            <label>校园底图<select id="mapKind"><option value="yaohu">瑶湖校区</option><option value="grid">课程示例</option><option value="image" disabled>本地底图</option></select></label>
+            <label>距离方式<select id="distanceMode"><option value="walk">沿路步行</option><option value="line">直线距离</option></select></label>
+            <button id="imageBtn" type="button">导入底图</button>
+            <input hidden type="file" accept="image/png,image/jpeg,image/webp" id="imageFile">
+            <button id="calibrate" type="button" aria-pressed="false">校准比例尺</button>
+            <label id="poiToggle"><input type="checkbox" id="showNames" checked>地标</label>
+          </div>
+          <div id="ruler" hidden><label>两点实际距离（米）<input id="knownLength" type="number" min="0.01" step="any" value="100"></label>
+            <span id="measureStatus" role="status">在图上点击两个位置</span><button id="useRuler" disabled>应用比例尺</button><button id="cancelRuler">取消</button></div>
           <div class="map-switch" id="mapSwitch" role="group" aria-label="地图显示方案" hidden></div>
-          <div class="map-wrap"><canvas id="mapCanvas" aria-label="校园驿站选址地图"></canvas></div>
-          <div class="map-tip" id="mapTip">示意坐标平面（非 GPS）。选择地点类型后地图选址；绘制禁建区时逐点点击边界。</div>
+          <div class="map-wrap"><canvas id="mapCanvas" aria-label="校园驿站选址地图"></canvas>
+            <div class="map-zoom"><button id="zoomIn" aria-label="放大地图">＋</button><button id="zoomOut" aria-label="缩小地图">−</button><button id="homeView" aria-label="恢复地图视野">全图</button></div>
+            <a id="osmCredit" href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© OpenStreetMap contributors · ODbL</a>
+          </div>
+          <div id="siteInfo" role="status" hidden></div>
+          <div class="atlas-note" id="distanceNote"></div>
+          <div class="map-tip" id="mapTip">拖动橙色需求点可改变位置，点击查看件量和路线。放大后拖动空白处平移。</div>
           <div class="map-actions"><select id="placeType" aria-label="新增地点类型"><option>教学楼</option><option>食堂</option><option>图书馆</option><option>体育场</option><option>宿舍区</option><option>自定义地点</option></select><label class="parcel-input">日件量 <input id="placeParcels" type="number" min="1" step="1" value="50"></label><button class="button button-soft" id="placeModeBtn">＋ 地图选址</button><button class="button button-soft" id="clearBeeBtn">清除蜜源点</button><span id="mapCoords">坐标：—</span></div>
           <section id="loadPanel" class="load-panel" hidden></section>
           <div class="results-heading">
@@ -135,11 +153,11 @@
     <section class="section method-section" id="method">
       <div class="section-title"><div><div class="eyebrow">03 / MODEL</div><h2>模型与算法</h2></div><p>每个解由 K 个驿站的坐标组成。四种方法共用需求数据、驿站数、距离尺度和区域约束。</p></div>
       <div class="method-grid">
-        <article class="method-card"><span class="method-number">01</span><h3>目标函数</h3><p>课程模式只考虑最近站的加权平均距离。规划模式按实际分配的件量计距，同时考虑最远距离、负载与建设费用。</p><code>平均距离 = Σ(分配件量 × 直线距离) / 总件量</code></article>
+        <article class="method-card"><span class="method-number">01</span><h3>目标函数</h3><p>课程模式只考虑最近站的加权平均距离。规划模式按实际分配的件量计距，同时考虑最远距离、负载与建设费用。</p><code>平均距离 = Σ(分配件量 × 服务距离) / 总件量</code></article>
         <article class="method-card"><span class="method-number">02</span><h3>GABC 主算法</h3><p>雇佣蜂和观察蜂参考邻近蜜源，并向历史最优布局靠近。侦察蜂会重新探索停滞的蜜源。引导系数 ψ 在 0 到 1.5 之间随机取值。</p><code>v = x + φ(x − xₖ) + ψ(x* − x)</code></article>
         <article class="method-card"><span class="method-number">03</span><h3>三种对照</h3><p>ABC 保留差分搜索，GA 通过选择、交叉和变异更新布局，贪心法每次增加一个站点。三种迭代算法共享初始种群和评估预算。</p><code>每轮评估次数 = 2 × 种群规模</code></article>
       </div>
-      <p class="disclaimer">本软件用于选址教学与方案比较。示例地图和演示快递量为模拟数据；直线距离不等于真实道路步行距离。</p>
+      <p class="disclaimer">本软件用于选址教学与方案比较。瑶湖校区矢量地图取自 <a href="https://www.openstreetmap.org/way/227753265" target="_blank" rel="noopener">OpenStreetMap</a>。需求量为模拟数据，步行距离按静态路网估算。建筑入口、通行限制及建站条件需现场核实。</p>
     </section>
   </main>
 
@@ -167,8 +185,11 @@
       <p class="api-note">开发版账户数据保存在本地运行的 SQLite 数据库中。正式发布前需部署 HTTPS 服务并配置安全策略。</p>
     </section>
   </div>
-  <script src="core/abc.js?v=planning-1"></script>
-  <script src="core/abc-client.js?v=planning-1"></script>
-  <script src="app.js?v=planning-1"></script>
+  <script src="data/yaohu.js"></script>
+  <script src="core/walking.js"></script>
+  <script src="core/campus-map.js"></script>
+  <script src="core/abc.js?v=yaohu-1"></script>
+  <script src="core/abc-client.js?v=yaohu-1"></script>
+  <script src="app.js?v=yaohu-1"></script>
 </body>
 </html>

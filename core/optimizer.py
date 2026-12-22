@@ -31,7 +31,7 @@ class Result:
 
     @classmethod
     def from_layout(cls, campus, name, layout, objective, evaluations, history):
-        metrics = campus.evaluate_plan(layout) if campus.planning is not None else None
+        metrics = campus.evaluate_plan(layout) if campus.planning is not None or campus.network else None
         distance = metrics["average"] if metrics else objective
         return cls(name, layout, distance, evaluations, history, metrics)
 
@@ -202,8 +202,11 @@ def greedy(campus: Campus) -> Result:
     """固定已选站点，逐次添加一个能使当前加权平均距离最短的可行站点。"""
     rng = RandomStream(campus.seed)
     pool = []
-    for _ in range(max(80, campus.k * 40)):
-        point = campus.point(rng)
+    ids = campus.network.sites.copy() if campus.network else None
+    size = max(80, campus.k * 40)
+    for _ in range(min(size, len(ids)) if ids is not None else size):
+        point = (campus.network.nodes[ids.pop(rng.index(len(ids)))]
+                 if ids is not None else campus.point(rng))
         if point is None:
             raise ValueError("贪心增站找不到可行候选点，请检查区域设置。")
         pool.append(point)

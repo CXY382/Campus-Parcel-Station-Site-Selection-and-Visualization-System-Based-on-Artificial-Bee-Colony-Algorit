@@ -146,3 +146,48 @@ body{font-size:18px;line-height:1.7}
   .plan-scroll table{font-size:13px}
   .plan-scroll td,.plan-scroll th{padding:9px 8px}
 }
+
+/* 校园地图采用等比例坐标，控件放在画布外，避免遮挡选址点。 */
+.hero {position:relative}
+.hero-tags a {text-decoration:none}
+.atlas-preview {display:none}
+@media (min-width:940px) {
+  .hero {padding-top:56px;padding-bottom:48px}
+  .hero p {max-width:51%}
+  .atlas-preview {display:block;position:absolute;right:3%;width:41%;top:5%;height:88%;margin:0}
+  .atlas-preview canvas {width:100%;height:100%;display:block}
+  .atlas-preview figcaption {text-align:center;font-size:11px;color:#607b70}
+  .atlas-preview a {color:inherit}
+}
+#campus {scroll-margin-top:98px}
+.atlas-tools,#ruler {display:flex;align-items:center;flex-wrap:wrap;gap:10px;margin:0 0 14px;font-size:14px;color:#526c63}
+.atlas-tools label,#ruler label {display:flex;align-items:center;gap:6px}
+.atlas-tools select,.atlas-tools button,#ruler input,#ruler button,#scale,.map-zoom button {font:inherit;line-height:1.35;background:#fff;border:1px solid #d6e3db;border-radius:8px;padding:9px 11px;color:#254b40}
+.atlas-tools button,.map-zoom button,#ruler button {cursor:pointer;font-weight:600}
+.atlas-tools button:hover,.atlas-tools button[aria-pressed=true],.map-zoom button:hover,#ruler button:hover {color:#0c765b;background:#e7f3ec}
+#ruler {padding:12px;background:#f0f7f2;border-radius:9px}
+#ruler input {width:90px}
+#scale {width:100%;margin:5px 0}
+#poiToggle {margin-left:auto}
+#poiToggle input {accent-color:var(--green);width:16px;height:16px}
+#mapCanvas {touch-action:pan-y;cursor:grab}
+#mapCanvas.edit-map {touch-action:none;cursor:crosshair}
+#mapCanvas.drag-map {cursor:grabbing}
+.map-panel .map-wrap {height:clamp(490px,52vw,765px);background:#eef3ed}
+.map-zoom {position:absolute;right:12px;top:12px;display:grid;gap:4px}
+.map-zoom button {padding:0;width:38px;height:38px;font-size:21px;background:#fffffff5;box-shadow:0 2px 5px #1f4b3620}
+.map-zoom button:last-child {font-size:13px}
+#osmCredit {position:absolute;bottom:0;right:0;color:#426760;background:#ffffffed;font-size:11px;line-height:1.6;text-decoration:none;padding:1px 6px}
+#siteInfo {background:#e9f4ef;color:#155e4a;padding:12px;border-radius:8px;margin-top:10px;font-size:14px;overflow-wrap:anywhere}
+.atlas-note {color:#41655a;font-size:13px;margin-top:12px;line-height:1.65}
+@media(max-width:720px) {
+  .atlas-tools {gap:9px;font-size:13px}
+  .atlas-tools select,.atlas-tools button {padding:8px}
+  .atlas-tools label {gap:4px}
+  .map-panel .map-wrap {height:clamp(345px,98vw,540px)}
+  #campus {scroll-margin-top:75px}
+  #osmCredit {font-size:9px}
+  .map-zoom {right:5px;top:5px}
+  .map-zoom button {width:32px;height:32px}
+  .hero-tags a {font-size:14px}
+}

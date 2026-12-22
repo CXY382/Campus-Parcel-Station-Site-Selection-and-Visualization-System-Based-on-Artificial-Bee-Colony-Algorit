@@ -1,12 +1,41 @@
 # CampusBee · 校园快递驿站选址优化系统
 
-**V2.0 开发版 · 第一阶段**　[课程版基线 eefcf15](https://github.com/CXY382/Campus-Parcel-Station-Site-Selection-and-Visualization-System-Based-on-Artificial-Bee-Colony-Algorit/tree/eefcf157460469ccd5c817c7398210b4070ca944) 保留在 `main` 的提交历史中。本分支 `software-copyright-dev` 提供新的规划模式，原有课程实验仍可在工作台切回「课程模式」复算。
+**V2.1 开发版 · 第二阶段**　[课程版基线 eefcf15](https://github.com/CXY382/Campus-Parcel-Station-Site-Selection-and-Visualization-System-Based-on-Artificial-Bee-Colony-Algorit/tree/eefcf157460469ccd5c817c7398210b4070ca944) 保留在 `main` 的提交历史中。本分支 `software-copyright-dev` 默认打开**江西师范大学瑶湖校区（紫阳大道）**。地图可离线使用。原有课程实验可在工作台选择「课程示例」底图和「课程模式」复算。
 
-## 先试一次站数推荐
+## 先试一次瑶湖校区站数推荐
+
+校园边界、建筑和道路来自 [© OpenStreetMap contributors](https://www.openstreetmap.org/copyright)，由 [Geofabrik 江西省数据](https://download.geofabrik.de/asia/china/jiangxi.html) 提取。地图数据按 ODbL 1.0 提供。件量、容量、费用均为模拟输入。详见[地图数据说明](docs/地图数据说明.md)和[用户操作手册](docs/用户操作手册.md)。
 
 1. 在项目根目录运行 `python -m http.server 5500 --bind 127.0.0.1`，访问 [选址工作台](http://127.0.0.1:5500/#workspace)。无需登录。也可双击 `index.html`，此时计算占用页面主线程，不支持在计算中途停止。
 2. 在「优化设置」中把随机种子填成 `2026`，其他参数保持默认。点击 **推荐站数并运行**，查看 1 至 8 站的比较表。只想比较固定站数时，调节驿站数量后点 **运行 GABC 与三种对照**。
-3. 查看地图下方的站点负载，展开分配明细。切换方案可分别查看 GABC、ABC、遗传算法和贪心增站的服务连线。完成后可导出数据和报告。
+3. 点击图书馆等橙色需求点，查看分配给哪座站、多少件、步行多远。虚线是到路网的直线接入段，实线是校园路网最短路。再次点击恢复全部路线。切换方案可核对各站负载和分配明细。
+4. 拖动需求点、画禁建区或切换至直线距离后重新运行。也可导入自己的校园图片，用两个已知间距的点校准比例尺。本地图片没有配套路网，仅支持直线距离。图片只在当前页面显示。
+
+预置 13 个地点合计每天 921 件，单站容量 300 件，单站费用 20 万元。默认 4 站刚好满足最低站数要求。以下使用种子 `2026`，24 个蜜源，120 轮，侦察阈值 18，权重依次为 50、20、10、20。
+
+| 站数 | 平均步行距离估算（米） | 最远距离（米） | 建设费（万元） | GABC 综合分 ↓ |
+| ---: | ---: | ---: | ---: | ---: |
+| 1–3 | 总容量不足 | — | — | — |
+| 4 | 327.24 | 567.88 | 80 | 72.238 |
+| 5 | 237.36 | 425.87 | 100 | 62.688 |
+| **6** | **193.21** | **427.38** | **120** | **62.197** |
+| 7 | 200.79 | 408.58 | 140 | 65.576 |
+| 8 | 184.49 | 327.18 | 160 | 66.246 |
+
+本次 GABC 推荐 6 站。增至 8 站，平均距离再缩短约 8.72 米，建设费增加 40 万元，按上述权重计算的综合分上升。各站数分别搜索，单次结果不保证单调或全局最优。
+
+| 固定 6 站 | 平均步行距离估算（米） | 综合分 ↓ |
+| --- | ---: | ---: |
+| GABC | **193.21** | 62.197 |
+| ABC | 210.16 | 62.819 |
+| 遗传算法 | 195.26 | **61.330** |
+| 贪心增站 | 276.95 | 82.694 |
+
+四种方法只比较同一个站数。GABC 在本次实验中平均距离最短，遗传算法综合分最低。模拟结果供教学和方案讨论使用，实际通行及建站条件需要现场核实。
+
+### 复现第一阶段的平面规划示例
+
+在校园底图中切换到「课程示例」，保留「多目标规划」，然后按上面相同的种子运行站数推荐。
 
 示例共有 8 个需求点，每天 769 件。单站容量设为每天 300 件，建设费按每站 20 万元估算。平均距离、最远距离、负载均衡、建设费用的相对权重依次为 50、20、10、20。以下是种子 `2026`、24 个蜜源、120 轮时的单次 GABC 结果。
 
@@ -37,6 +66,8 @@ python demo.py
 
 | 演示内容 | 在项目根目录执行 |
 | --- | --- |
+| 瑶湖校区步行模型，自动推荐站数 | `python demo.py --yaohu --recommend --seed 2026 --no-show` |
+| 瑶湖校区直线模型，指定 6 站 | `python demo.py --yaohu --distance line --stations 6 --no-plot` |
 | 指定 3 站，多目标规划 | `python demo.py --plan --stations 3 --no-plot` |
 | 自动推荐站数 | `python demo.py --recommend --seed 2026 --no-plot` |
 | 自定义容量、费用和四项权重 | `python demo.py --recommend --capacity 250 --unit-cost 15 --weights 40 30 20 10 --no-plot` |
@@ -63,7 +94,7 @@ python demo.py
 ## 四种方案如何比较
 
 - 在需求表中编辑地点、坐标和件量，或导入 CSV。地图支持添加教学楼、食堂、图书馆、体育场、宿舍区或自定义地点，也支持绘制、改名及删除禁建多边形。可建边界可在高级 JSON 中调整。
-- 四种方法使用相同需求、站数、容量、区域与评分规则。地图默认叠加四组站点，虚线只显示 GABC 实际分配。单独选择方案时，负载与分配表同步更新。
+- 四种方法使用相同需求、站数、容量、区域与评分规则。校区地图优先显示 GABC，选择「全部方案」可叠加四组站点并保留 GABC 路线。单独选择方案时，负载与分配表同步更新。
 - GABC 始终是主方案。规划模式按综合分、课程模式按加权平均距离比较，卡片按两位小数标注本次最佳，允许并列。收敛图从第 0 轮起显示历史最低目标值，贪心法仅比较最终 K 站结果。
 - CSV 每站一行，JSON 保留种子、分配、收敛和推荐明细。报告可打印或另存为 PDF。另行启动下方 API 可按账户保存、读取和同步云端项目。
 
@@ -74,7 +105,7 @@ python demo.py
 | GA | 蓝色空心 G | 实数编码、三元锦标赛、算术交叉、逐坐标变异、精英保留 |
 | 贪心增站 | 红色空心 H | 在可行候选池内逐次选择使当前目标值最低的新站点 |
 
-第 4 版云端快照保存规划设置和推荐记录。第 3 版项目按课程模式载入，旧结果无法核对时需重新运行。为保留课程项目，请先在列表中选「新建云端项目…」，再输入新名称并保存。只修改名称会更新当前选中的项目。
+第 5 版云端快照记录底图类型、数据版本、比例尺、距离模式、规划设置和推荐记录。图片文件本身不上传。第 3、4 版项目使用课程示例平面，第 3 版按课程模式载入，旧结果无法核对时需重新运行。为保留课程项目，请先在列表中选「新建云端项目…」，再输入新名称并保存。只修改名称会更新当前选中的项目。
 
 ## 本地启动账户与云端项目 API
 
@@ -99,9 +130,12 @@ py -m http.server 5500
 
 ```html
 <script>window.CAMPUSBEE_API_BASE = "https://你的-api-域名";</script>
-<script src="core/abc.js?v=planning-1"></script>
-<script src="core/abc-client.js?v=planning-1"></script>
-<script src="app.js?v=planning-1"></script>
+<script src="data/yaohu.js"></script>
+<script src="core/walking.js"></script>
+<script src="core/campus-map.js"></script>
+<script src="core/abc.js?v=yaohu-1"></script>
+<script src="core/abc-client.js?v=yaohu-1"></script>
+<script src="app.js?v=yaohu-1"></script>
 ```
 
 正式部署时设置 `CAMPUSBEE_ALLOWED_ORIGINS=https://你的网页域名`，将后端 CORS 限制到实际网页域名并使用 HTTPS；还需增加邮箱/手机验证与登录限流，并考虑将 SQLite 迁移到 PostgreSQL 等服务端数据库。当前注册不做邮箱/手机验证，也没有找回密码功能，适用于本地开发和课程演示，不能直接作为公开生产账户服务。
@@ -125,7 +159,7 @@ CSV 文件需包含 `x,y,parcels` 列，可选 `name` 列。`parcels` 是需求�
 
 ## 数学模型
 
-每个候选解包含 K 个站的坐标，共 2K 维。地图为 −10 至 10 的示意坐标平面，默认每单位 50 米，未考虑实际步行道路和绕行。
+每个候选解包含 K 个站的坐标，共 2K 维。坐标范围为 −10 至 10。瑶湖校区每单位约 80 米，候选站点限于校内可用的独立路网节点。步行距离由直线接入和 Dijkstra 最短路相加得到，切换直线模式仍使用同一批候选节点。课程示例默认每单位 50 米，按平面直线计距。
 
 **课程模式**把每个地点的全部快件分给最近站，最小化以件量加权的平均距离（米）。
 
@@ -144,6 +178,10 @@ CSV 文件需包含 `x,y,parcels` 列，可选 `name` 列。`parcels` 是需求�
 
 ## 文件结构
 
+- [data/yaohu.js](data/yaohu.js) 保存瑶湖校区矢量底图、模拟需求和步行路网。
+- [core/campus-map.js](core/campus-map.js) 负责底图、坐标变换、指北针和比例尺。
+- [core/walking.js](core/walking.js) 和 [core/walking.py](core/walking.py) 负责站点匹配、路网距离与路径还原。
+
 - `index.html`：工作台、地图、数据表、约束配置和报告入口。
 - `style.css`：响应式界面样式。
 - `app.js` 负责交互、结果对比、绘图、云端项目和文件导出。
@@ -156,7 +194,7 @@ CSV 文件需包含 `x,y,parcels` 列，可选 `name` 列。`parcels` 是需求�
 ## 版本
 
 软件名称：CampusBee 校园快递驿站选址优化系统  
-版本：V2.0-dev（软著开发分支第一阶段）  
+版本：V2.1-dev（软著开发分支第二阶段）  
 运行环境：支持 HTML5 Canvas、File API、Blob、`structuredClone` 和 ES2022 的现代桌面/移动浏览器。
 
 
@@ -180,6 +218,7 @@ CSV 文件需包含 `x,y,parcels` 列，可选 `name` 列。`parcels` 是需求�
 ```powershell
 node test/core.test.cjs
 node test/planning.test.cjs
+node test/walking.test.cjs
 python -m unittest discover -s test
 ```
 
@@ -189,4 +228,4 @@ python -m unittest discover -s test
 node bench/ablation.cjs
 ```
 
-实验数据为模拟算例，适用于算法对比与复现，不代表实际校园测量结果。搜索仍使用平面直线距离，实际部署前应使用经核实的校园需求与步行路网。
+实验数据为模拟算例，适用于算法对比与复现，不代表实际校园测量结果。实际部署前请核对需求、建筑入口、可通行道路及候选位置。

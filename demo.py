@@ -30,6 +30,8 @@ DEFAULTS = {
 
 def arguments() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="校园快递驿站选址 · GABC 与三种对照")
+    parser.add_argument("--yaohu", action="store_true", help="使用江西师大瑶湖校区路网与多目标示例")
+    parser.add_argument("--distance", choices=("walk", "line"), help="沿路步行或直线距离")
     parser.add_argument("--input", type=Path, help="需求点 CSV 或网页导出的结果 JSON")
     parser.add_argument("--plan", action="store_true", help="按综合评分选址")
     parser.add_argument("--recommend", action="store_true", help="比较 1 至 8 站，采用最低分的站数")
@@ -56,12 +58,20 @@ def load_config(args: argparse.Namespace) -> dict:
     """只读取输入和参数，忽略 JSON 中已有的结果，保证现场真正重新计算。"""
     path = args.input or ROOT / "data" / "demand-points.csv"
     config = dict(DEFAULTS)
-    if path.suffix.lower() == ".json":
+    if args.yaohu:
+        if args.input:
+            raise ValueError("请在 --yaohu 与 --input 之间选择一种输入")
+        from core.walking import yaohu
+        data = yaohu()
+        config.update(demands=data["demands"], scale=data["scale"], stationCount=4,
+                      areas=dict(allowed=data["allowed"], forbidden=[]), constraintsEnabled=True,
+                      map=dict(kind="yaohu", version=data["version"], distance="walk"))
+    elif path.suffix.lower() == ".json":
         data = json.loads(path.read_text(encoding="utf-8-sig"))
         if not isinstance(data, dict) or "demands" not in data or "seedInput" not in data:
             raise ValueError("请选择工作台“导出 JSON”生成的文件。")
         for key in ("stationCount", "foodCount", "cycles", "limit", "scale",
-                    "demands", "areas", "constraintsEnabled", "planning"):
+                    "demands", "areas", "constraintsEnabled", "planning", "map"):
             if key in data:
                 config[key] = data[key]
         # 网页的 seed 是哈希值；真正的原始种子在 seedInput。
@@ -80,7 +90,11 @@ def load_config(args: argparse.Namespace) -> dict:
             config[key] = value
     if args.recommend and args.stations is not None:
         raise ValueError("推荐站数和指定站数请二选一")
-    if args.plan or args.recommend or args.capacity is not None or args.unit_cost is not None or args.weights:
+    if args.distance:
+        if (config.get("map") or {}).get("kind") != "yaohu":
+            raise ValueError("切换步行和直线距离需要 --yaohu 或校园项目 JSON")
+        config["map"]["distance"] = args.distance
+    if args.yaohu or args.plan or args.recommend or args.capacity is not None or args.unit_cost is not None or args.weights:
         plan = config.get("planning") or {
             "capacity": 300, "unitCost": 20,
             "weights": {"average": 50, "farthest": 20, "balance": 10, "cost": 20}}
@@ -96,7 +110,7 @@ def load_config(args: argparse.Namespace) -> dict:
 
 def recommend(config: dict) -> dict:
     """逐个站数采用相同种子，比较未舍入的 GABC 综合分，平分时少建站。"""
-    check = Campus({**config, "stationCount": 8})
+    check = Campus({**config, "stationCount": 8}, scan=True)
     config["seed"] = check.seed
     options = []
     previous = None
@@ -104,6 +118,9 @@ def recommend(config: dict) -> dict:
         if check.capacity and k*check.capacity < check.total:
             print(f"{k} 站  容量不足，缺 {check.total-k*check.capacity:g} 件/日")
             options.append(dict(k=k, feasible=False, shortage=check.total-k*check.capacity))
+            continue
+        if check.network and len(check.network.sites) < k:
+            options.append(dict(k=k, feasible=False, sites=len(check.network.sites)))
             continue
         campus = Campus({**config, "stationCount": k})
         result = BeeColony(campus).run()
@@ -114,13 +131,15 @@ def recommend(config: dict) -> dict:
         previous = result.distance
         print(f"{k} 站  平均 {row['average']:.2f} m  最远 {row['farthest']:.2f} m  "
               f"费用 {row['cost']:g} 万元  综合分 {row['score']:.3f}")
+    if not any(r["feasible"] for r in options):
+        raise ValueError("可用道路节点不足，请放宽约束或提高单站容量")
     winner = min((r for r in options if r["feasible"]), key=lambda r: r["score"])
     print(f"建议建 {winner['k']} 站。下方按相同设置运行四种方法。")
     return dict(selected=winner["k"], options=options)
 
 
-def print_results(results: list[Result]) -> None:
-    if results[0].metrics:
+def print_results(results: list[Result], planning=False) -> None:
+    if planning:
         print("\n第二步  比较综合评分（越低越好）")
         for r in results:
             m = r.metrics
@@ -131,7 +150,7 @@ def print_results(results: list[Result]) -> None:
             print(r.name, "  ".join(f"{prefix}{i} ({x:.4f}, {y:.4f})"
                   for i, (x, y) in enumerate(stations(r.layout), 1)))
         return
-    print("\n第二步  比较四种方案（加权平均直线距离越短越好）")
+    print("\n第二步  比较四种方案（加权平均距离越短越好）")
     print("-" * 66)
     print("算法          平均距离       相对 GABC 的差值       评估次数")
     primary = results[0]
@@ -159,14 +178,19 @@ def print_results(results: list[Result]) -> None:
 def save_data(folder: Path, config: dict, campus: Campus, results: list[Result]) -> None:
     """表格便于课堂展示，JSON 保留完整浮点值与重现实验的输入。"""
     folder.mkdir(parents=True, exist_ok=True)
+    credit = campus.network.data["credit"] + " · https://www.openstreetmap.org/copyright" if campus.network else ""
     with (folder / "stations.csv").open("w", newline="", encoding="utf-8-sig") as f:
         writer = csv.writer(f)
         extra = ["综合分","最远距离(m)","负载不均度","建设费(万元)","本站件量"] if campus.planning else []
+        if credit:
+            extra.extend(["距离方式", "地图数据来源"])
         writer.writerow(["算法", "站点", "X", "Y", "加权平均距离(m)", "评估次数", *extra])
         for r, prefix in zip(results, "SAGH"):
             for i, (x, y) in enumerate(stations(r.layout), 1):
                 m = r.metrics
-                info = [m["score"],m["farthest"],m["imbalance"],m["cost"],m["loads"][i-1]] if m else []
+                info = [m["score"],m["farthest"],m["imbalance"],m["cost"],m["loads"][i-1]] if campus.planning else []
+                if credit:
+                    info.extend(["沿路步行" if campus.network.walk else "直线距离", credit])
                 writer.writerow([r.name, f"{prefix}{i}", x, y, r.distance, r.evaluations, *info])
     with (folder / "convergence.csv").open("w", newline="", encoding="utf-8-sig") as f:
         writer = csv.writer(f)
@@ -177,6 +201,8 @@ def save_data(folder: Path, config: dict, campus: Campus, results: list[Result])
     report = {**config, "seedInput": campus.seed, "seed": campus.seed,
               "demands": [asdict(d) for d in campus.demands],
               "results": [asdict(r) for r in results]}
+    if credit:
+        report["mapAttribution"] = credit
     (folder / "result.json").write_text(json.dumps(report, ensure_ascii=False, indent=2),
                                         encoding="utf-8")
 
@@ -189,6 +215,8 @@ def main() -> None:
         config["stationCount"] = config["recommendation"]["selected"]
     campus = Campus(config)
     print("CampusBee  |  校园快递驿站选址  |  Python 演示")
+    if campus.network:
+        print("江西师范大学 · 瑶湖校区  |  " + ("沿路步行估算" if campus.network.walk else "直线距离"))
     print(f"{len(campus.demands)} 个需求点，日均 {campus.total:g} 件，规划 {campus.k} 个驿站")
     print(f"种群 {campus.n}，迭代 {campus.cycles} 轮，侦察阈值 {campus.limit}，"
           f"每单位 {campus.scale:g} 米，随机种子 {campus.seed}")
@@ -209,7 +237,7 @@ def main() -> None:
 
     # 在下一行设置断点，使用“单步进入”查看算法更新。
     results = compare(campus, progress)
-    print_results(results)
+    print_results(results, bool(campus.planning))
     save_data(args.out, config, campus, results)
     print(f"\n数据已保存至 {args.out.resolve()}")
     if not args.no_plot:
